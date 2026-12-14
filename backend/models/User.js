@@ -30,6 +30,14 @@ const userSchema = new mongoose.Schema(
       enum: ['user', 'admin'],
       default: 'user',
     },
+    isEmailVerified: {
+      type: Boolean,
+      default: true,
+    },
+    tokenVersion: {
+      type: Number,
+      default: 0,
+    },
     favorites: [
       {
         type: mongoose.Schema.Types.ObjectId,
@@ -44,7 +52,7 @@ const userSchema = new mongoose.Schema(
 
 // Pre-save hook to hash password before persisting
 userSchema.pre('save', async function (next) {
-  if (!this.isModified('password')) {
+  if (!this.isModified('password') || this.$locals?.skipPasswordHash) {
     return next();
   }
   const salt = await bcrypt.genSalt(10);

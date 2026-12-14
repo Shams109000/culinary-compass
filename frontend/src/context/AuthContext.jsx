@@ -80,15 +80,31 @@ export const AuthProvider = ({ children }) => {
     return receivedUser;
   };
 
-  const register = async (name, email, password) => {
-    const res = await api.post('/auth/register', {
+  const register = async (name, email, password, confirmPassword) => {
+    const res = await api.post('/auth/signup', {
       name: String(name || '').trim(),
       email: String(email || '').trim(),
       password,
+      confirmPassword,
+    });
+    return res.data;
+  };
+
+  const verifySignupOtp = async (email, otp) => {
+    const res = await api.post('/auth/verify-signup-otp', {
+      email: String(email || '').trim(),
+      otp: String(otp || '').trim(),
     });
     const { token: receivedToken, user: receivedUser } = res.data;
     persistSession(receivedToken, receivedUser);
     return receivedUser;
+  };
+
+  const resendSignupOtp = async (email) => {
+    const res = await api.post('/auth/resend-signup-otp', {
+      email: String(email || '').trim(),
+    });
+    return res.data;
   };
 
   const logout = () => {
@@ -111,6 +127,8 @@ export const AuthProvider = ({ children }) => {
         isAdmin: user?.role === 'admin',
         login,
         register,
+        verifySignupOtp,
+        resendSignupOtp,
         logout,
         updateUser,
       }}

@@ -27,6 +27,13 @@ api.interceptors.response.use(
     const isAuthEndpoint =
       requestUrl.includes('/auth/login') ||
       requestUrl.includes('/auth/register') ||
+      requestUrl.includes('/auth/signup') ||
+      requestUrl.includes('/auth/verify-signup-otp') ||
+      requestUrl.includes('/auth/resend-signup-otp') ||
+      requestUrl.includes('/auth/forgot-password') ||
+      requestUrl.includes('/auth/resend-forgot-password-otp') ||
+      requestUrl.includes('/auth/verify-forgot-password-otp') ||
+      requestUrl.includes('/auth/reset-password') ||
       requestUrl.includes('/auth/me');
 
     if (error.response && error.response.status === 401 && !isAuthEndpoint) {

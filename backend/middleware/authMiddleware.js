@@ -24,6 +24,20 @@ const protect = async (req, res, next) => {
         });
       }
 
+      if (user.isEmailVerified === false) {
+        return res.status(403).json({
+          success: false,
+          message: 'Please verify your email address before accessing this resource',
+        });
+      }
+
+      if ((decoded.tokenVersion ?? 0) !== (user.tokenVersion ?? 0)) {
+        return res.status(401).json({
+          success: false,
+          message: 'Session expired due to password change. Please sign in again.',
+        });
+      }
+
       req.user = user;
       return next();
     } catch (error) {
@@ -55,7 +69,16 @@ const optionalAuth = async (req, res, next) => {
         token,
         process.env.JWT_SECRET || 'culinary_compass_default_secret_key_2026'
       );
-      req.user = await User.findById(decoded.id).select('-password');
+      const user = await User.findById(decoded.id).select('-password');
+      if (
+        user &&
+        user.isEmailVerified !== false &&
+        (decoded.tokenVersion ?? 0) === (user.tokenVersion ?? 0)
+      ) {
+        req.user = user;
+      } else {
+        req.user = null;
+      }
     } catch (error) {
       // If token is invalid, we simply proceed as unauthenticated guest
       req.user = null;

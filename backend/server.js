@@ -5,6 +5,7 @@ const { connectDB } = require('./config/db');
 const User = require('./models/User');
 const Recipe = require('./models/Recipe');
 const runSeed = require('./utils/seedRunner');
+const { verifySmtpConnection } = require('./services/emailService');
 
 const PORT = process.env.PORT || 5000;
 
@@ -98,6 +99,9 @@ const startServer = async () => {
     const server = app.listen(PORT, () => {
       console.log(`[Culinary Compass API] Server running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT}`);
       console.log(`[Culinary Compass API] Health check: http://localhost:${PORT}/api/health`);
+      if (process.env.NODE_ENV !== 'production') {
+        verifySmtpConnection();
+      }
     });
 
     // Graceful shutdown handling

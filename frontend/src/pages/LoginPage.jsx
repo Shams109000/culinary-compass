@@ -38,6 +38,8 @@ const LoginPage = () => {
       let msg = 'Invalid email or password.';
       if (!err.response) {
         msg = 'Unable to connect to the server. Please try again.';
+      } else if (err.response.status === 403 && err.response?.data?.requiresVerification) {
+        msg = err.response.data.message || 'Please verify your email address before logging in.';
       } else if (err.response.status === 401) {
         msg = 'Invalid email or password.';
       } else if (err.response.status >= 500) {
@@ -108,9 +110,17 @@ const LoginPage = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-              Password
-            </label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+                Password
+              </label>
+              <Link
+                to="/forgot-password"
+                className="text-xs font-bold text-culinary-600 hover:text-culinary-700 hover:underline"
+              >
+                Forgot Password?
+              </Link>
+            </div>
             <div className="relative flex items-center">
               <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 pointer-events-none" />
               <input

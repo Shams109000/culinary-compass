@@ -1,5 +1,6 @@
 node_modules/
 .env
+backend/atlas-credentials.env
 .DS_Store
 dist/
 dist-ssr/
