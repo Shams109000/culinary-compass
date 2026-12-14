@@ -1,9 +1,10 @@
 const seedUsers = [
   {
     name: 'Shams Admin',
-    email: 'admin@culinarycompass.com',
+    email: 'shamsalam0341@gmail.com',
     password: 'admin123', // Will be hashed by User pre-save hook
     role: 'admin',
+    isEmailVerified: true,
   },
   {
     name: 'Chef Shams',

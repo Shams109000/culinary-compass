@@ -34,7 +34,11 @@ const runSeed = async () => {
     // --------------------------------------------------
 
     const existingUser = await User.findOne({
-      email: 'admin@culinarycompass.com',
+      $or: [
+        { email: 'shamsalam0341@gmail.com' },
+        { email: 'admin@culinarycompass.com' },
+        { role: 'admin' },
+      ],
     });
 
     if (existingUser) {
@@ -178,7 +182,7 @@ const runSeed = async () => {
     console.log('\n=========================================');
     console.log(' SEED COMPLETED SUCCESSFULLY! 🎉');
     console.log('=========================================');
-    console.log(' Admin: admin@culinarycompass.com / admin123');
+    console.log(' Admin: shamsalam0341@gmail.com / admin123');
     console.log(' User:  user@culinarycompass.com / password123');
     console.log('=========================================\n');
 
