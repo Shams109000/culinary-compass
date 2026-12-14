@@ -89,7 +89,7 @@ const ExplorePage = () => {
           <Compass className="w-3.5 h-3.5" />
           <span>Recipe Catalog</span>
         </div>
-        <h1 className="text-3xl font-extrabold text-navy-900 tracking-tight">
+        <h1 className="text-2xl sm:text-3xl font-extrabold text-navy-900 tracking-tight">
           Explore Handcrafted Recipes
         </h1>
         <p className="text-sm text-slate-500 max-w-xl">
@@ -110,13 +110,13 @@ const ExplorePage = () => {
           className="flex-1"
         />
 
-        <div className="flex items-center gap-2 self-end md:self-auto">
-          <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-2xl px-3 py-2.5 shadow-soft">
-            <SlidersHorizontal className="w-4 h-4 text-slate-400" />
+        <div className="flex items-center gap-2 self-stretch sm:self-end md:self-auto">
+          <div className="flex items-center gap-1.5 w-full sm:w-auto bg-white border border-slate-200 rounded-2xl px-3.5 py-2.5 shadow-soft">
+            <SlidersHorizontal className="w-4 h-4 text-slate-400 shrink-0" />
             <select
               value={selectedSort}
               onChange={handleSortChange}
-              className="text-xs font-semibold text-slate-700 bg-transparent focus:outline-none cursor-pointer"
+              className="w-full sm:w-auto text-xs font-semibold text-slate-700 bg-transparent focus:outline-none cursor-pointer"
             >
               <option value="popular">Most Popular</option>
               <option value="cookingTimeAsc">Fastest (&lt; 20 min)</option>

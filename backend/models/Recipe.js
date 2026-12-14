@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { DEFAULT_RECIPE_IMAGE } = require('../utils/fileCleanup');
 
 const ingredientItemSchema = new mongoose.Schema(
   {
@@ -59,7 +60,7 @@ const recipeSchema = new mongoose.Schema(
     },
     image: {
       type: String,
-      default: 'https://images.unsplash.com/photo-1498837167922-ddd27525d352?auto=format&fit=crop&w=800&q=80',
+      default: DEFAULT_RECIPE_IMAGE,
     },
     category: {
       type: String,

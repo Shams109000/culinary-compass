@@ -146,12 +146,28 @@ const evaluateRecipeAgainstPantry = (recipeDoc, pantryItems) => {
   ingredients.forEach((ing) => {
     const matchedPantry = matchesIngredient(ing.name, pantryItems);
     if (matchedPantry) {
+      // Sum total available quantity across matching active batches sharing the same unit
+      let combinedQty = typeof matchedPantry === 'object' ? matchedPantry.quantity : null;
+      if (typeof matchedPantry === 'object' && matchedPantry.normalizedIngredient) {
+        const matchingBatches = pantryItems.filter(
+          (p) =>
+            p.normalizedIngredient === matchedPantry.normalizedIngredient &&
+            (p.unitNormalized || p.unit) === (matchedPantry.unitNormalized || matchedPantry.unit)
+        );
+        if (matchingBatches.length > 0) {
+          combinedQty =
+            Math.round(
+              matchingBatches.reduce((sum, b) => sum + (Number(b.quantity) || 0), 0) * 1000
+            ) / 1000;
+        }
+      }
+
       matchingIngredients.push({
         name: ing.name,
         requiredQuantity: ing.quantity,
         unit: ing.unit,
         inPantry: true,
-        pantryQuantity: typeof matchedPantry === 'object' ? matchedPantry.quantity : null,
+        pantryQuantity: combinedQty,
         pantryUnit: typeof matchedPantry === 'object' ? matchedPantry.unit : null,
       });
     } else {

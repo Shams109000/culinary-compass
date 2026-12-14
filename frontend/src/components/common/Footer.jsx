@@ -5,10 +5,10 @@ import { Compass, Heart, Github, Sparkles } from 'lucide-react';
 const Footer = () => {
   return (
     <footer className="bg-navy-950 text-slate-400 border-t border-navy-900 mt-auto">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-12">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-8">
           {/* Brand Col */}
-          <div className="md:col-span-2 space-y-4">
+          <div className="sm:col-span-2 md:col-span-2 space-y-4">
             <Link to="/" className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-lg bg-culinary-500 flex items-center justify-center text-white">
                 <Compass className="w-5 h-5" />
@@ -85,7 +85,7 @@ const Footer = () => {
           </div>
         </div>
 
-        <div className="mt-12 pt-8 border-t border-navy-900/80 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
+        <div className="mt-10 sm:mt-12 pt-6 sm:pt-8 border-t border-navy-900/80 flex flex-col sm:flex-row items-center justify-between gap-3 sm:gap-4 text-xs text-slate-500 text-center sm:text-left">
           <p>© {new Date().getFullYear()} Culinary Compass. All rights reserved.</p>
           <p className="flex items-center gap-1">
             Built with modern organic minimalism & full-stack excellence.

@@ -7,14 +7,14 @@ const KitchenLayout = () => {
   const { pantryCount, shoppingCount, expiringCount } = useKitchen();
 
   const tabClass = ({ isActive }) =>
-    `flex items-center gap-2 py-3 px-5 border-b-2 text-sm font-semibold transition ${
+    `flex items-center gap-2 py-3 px-3.5 sm:px-5 border-b-2 text-xs sm:text-sm font-semibold whitespace-nowrap transition ${
       isActive
         ? 'border-culinary-600 text-culinary-700'
         : 'border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300'
     }`;
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 w-full">
       {/* Header Banner */}
       <div className="mb-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>

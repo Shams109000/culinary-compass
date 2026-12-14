@@ -7,32 +7,41 @@ const generateToken = require('../utils/generateToken');
 const registerUser = async (req, res, next) => {
   try {
     const { name, email, password } = req.body;
+    const trimmedName = String(name || '').trim();
+    const normalizedEmail = String(email || '').trim().toLowerCase();
 
-    if (!name || !email || !password) {
+    if (!trimmedName || !normalizedEmail || !password) {
       return res.status(400).json({
         success: false,
-        message: 'Please provide name, email, and password',
+        message: 'Please fill in all required fields.',
       });
     }
 
-    if (password.length < 6) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(normalizedEmail)) {
       return res.status(400).json({
         success: false,
-        message: 'Password must be at least 6 characters long',
+        message: 'Please provide a valid email address.',
       });
     }
 
-    const userExists = await User.findOne({ email: email.toLowerCase() });
+    if (String(password).length < 6) {
+      return res.status(400).json({
+        success: false,
+        message: 'Password must be at least 6 characters long.',
+      });
+    }
+
+    const userExists = await User.findOne({ email: normalizedEmail });
     if (userExists) {
-      return res.status(400).json({
+      return res.status(409).json({
         success: false,
-        message: 'User already exists with this email address',
+        message: 'An account with this email already exists.',
       });
     }
 
     const user = await User.create({
-      name,
-      email: email.toLowerCase(),
+      name: trimmedName,
+      email: normalizedEmail,
       password,
       role: 'user',
     });
@@ -41,6 +50,7 @@ const registerUser = async (req, res, next) => {
 
     res.status(201).json({
       success: true,
+      message: 'Account created successfully!',
       token,
       user: {
         _id: user._id,
@@ -51,6 +61,12 @@ const registerUser = async (req, res, next) => {
       },
     });
   } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: 'An account with this email already exists.',
+      });
+    }
     next(error);
   }
 };
@@ -61,19 +77,20 @@ const registerUser = async (req, res, next) => {
 const loginUser = async (req, res, next) => {
   try {
     const { email, password } = req.body;
+    const normalizedEmail = String(email || '').trim().toLowerCase();
 
-    if (!email || !password) {
+    if (!normalizedEmail || !password) {
       return res.status(400).json({
         success: false,
-        message: 'Please provide both email and password',
+        message: 'Please fill in all required fields.',
       });
     }
 
-    const user = await User.findOne({ email: email.toLowerCase() });
+    const user = await User.findOne({ email: normalizedEmail });
     if (!user) {
       return res.status(401).json({
         success: false,
-        message: 'Invalid email or password',
+        message: 'Invalid email or password.',
       });
     }
 
@@ -81,7 +98,7 @@ const loginUser = async (req, res, next) => {
     if (!isMatch) {
       return res.status(401).json({
         success: false,
-        message: 'Invalid email or password',
+        message: 'Invalid email or password.',
       });
     }
 
@@ -89,6 +106,7 @@ const loginUser = async (req, res, next) => {
 
     res.status(200).json({
       success: true,
+      message: 'Welcome back! Login successful.',
       token,
       user: {
         _id: user._id,

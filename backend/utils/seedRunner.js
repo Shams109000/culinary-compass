@@ -8,6 +8,16 @@ const Pantry = require('../models/Pantry');
 const ShoppingList = require('../models/ShoppingList');
 
 const {
+  toLocalDateKey,
+  addDaysToDateKey,
+  parseLocalDateKeyToDate,
+} = require('../config/expiryConfig');
+const {
+  normalizePantryIngredientKey,
+  normalizeUnitKey,
+} = require('../services/pantryBatchService');
+
+const {
   seedUsers,
   seedPantryItems,
   seedShoppingItems,
@@ -112,22 +122,26 @@ const runSeed = async () => {
       '[Seed] Populating digital pantry for standard user...'
     );
 
-    const now = new Date();
+    const todayKey = toLocalDateKey(new Date());
 
     const pantryDocs = seedPantryItems.map((item) => {
-      const expiryDate = new Date();
-
-      expiryDate.setDate(
-        now.getDate() + item.expiryDays
-      );
+      const expiryDateKey = addDaysToDateKey(todayKey, item.expiryDays);
+      const expiryDate = parseLocalDateKeyToDate(expiryDateKey);
 
       return {
         user: standardUser._id,
         ingredient: item.ingredient,
+        normalizedIngredient: normalizePantryIngredientKey(item.ingredient),
         quantity: item.quantity,
         unit: item.unit,
+        unitNormalized: normalizeUnitKey(item.unit),
         category: item.category,
+        storageType: 'refrigerated',
+        isOpened: false,
+        addedDate: todayKey,
         expiryDate,
+        expiryDateKey,
+        isDepleted: false,
       };
     });
 

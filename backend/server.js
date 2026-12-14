@@ -48,17 +48,33 @@ const startServer = async () => {
         }));
         await Recipe.insertMany(recipesToInsert);
 
-        const now = new Date();
+        const {
+          toLocalDateKey,
+          addDaysToDateKey,
+          parseLocalDateKeyToDate,
+        } = require('./config/expiryConfig');
+        const {
+          normalizePantryIngredientKey,
+          normalizeUnitKey,
+        } = require('./services/pantryBatchService');
+
+        const todayKey = toLocalDateKey(new Date());
         const pantryDocs = seedPantryItems.map((item) => {
-          const exp = new Date();
-          exp.setDate(now.getDate() + item.expiryDays);
+          const expiryDateKey = addDaysToDateKey(todayKey, item.expiryDays);
           return {
             user: standardUser._id,
             ingredient: item.ingredient,
+            normalizedIngredient: normalizePantryIngredientKey(item.ingredient),
             quantity: item.quantity,
             unit: item.unit,
+            unitNormalized: normalizeUnitKey(item.unit),
             category: item.category,
-            expiryDate: exp,
+            storageType: 'refrigerated',
+            isOpened: false,
+            addedDate: todayKey,
+            expiryDate: parseLocalDateKeyToDate(expiryDateKey),
+            expiryDateKey,
+            isDepleted: false,
           };
         });
         await Pantry.insertMany(pantryDocs);

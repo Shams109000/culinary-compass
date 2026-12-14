@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { ShoppingBag, Plus, Trash2, CheckCircle2, Sparkles } from 'lucide-react';
+import { ShoppingBag, Plus, Trash2, Download } from 'lucide-react';
 import api from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import { useKitchen } from '../context/KitchenContext';
 import { useToast } from '../context/ToastContext';
+import { exportShoppingListToPdf } from '../utils/shoppingListPdf';
 import ShoppingItemRow from '../components/shopping/ShoppingItemRow';
 import LoadingState from '../components/common/LoadingState';
 import EmptyState from '../components/common/EmptyState';
@@ -10,11 +12,13 @@ import EmptyState from '../components/common/EmptyState';
 const COMMON_UNITS = ['pieces', 'grams', 'kg', 'ml', 'liters', 'tbsp', 'tsp', 'cup', 'slices', 'cloves', 'bunch'];
 
 const ShoppingListPage = () => {
+  const { user } = useAuth();
   const { refreshKitchenStats } = useKitchen();
   const { showToast } = useToast();
 
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   // Quick add form state
   const [ingredient, setIngredient] = useState('');
@@ -49,7 +53,7 @@ const ShoppingListPage = () => {
         quantity: Number(quantity) || 1,
         unit,
       });
-      showToast(res.data.message || 'Item added to shopping list', 'success');
+      showToast(res.data.message || 'Item added successfully!', 'success');
       setIngredient('');
       setQuantity(1);
       fetchList();
@@ -63,11 +67,11 @@ const ShoppingListPage = () => {
 
   const handleToggleCompleted = async (id, completed) => {
     try {
-      // Optimistic update
+      await api.put(`/shopping-list/${id}`, { completed });
       setItems((prev) =>
         prev.map((i) => (i._id === id ? { ...i, completed } : i))
       );
-      await api.put(`/shopping-list/${id}`, { completed });
+      showToast('Shopping list updated successfully!', 'success');
       refreshKitchenStats();
     } catch (err) {
       showToast('Failed to update status', 'error');
@@ -79,7 +83,7 @@ const ShoppingListPage = () => {
     try {
       await api.delete(`/shopping-list/${id}`);
       setItems((prev) => prev.filter((i) => i._id !== id));
-      showToast('Item deleted', 'info');
+      showToast('Item removed successfully!', 'info');
       refreshKitchenStats();
     } catch (err) {
       showToast('Failed to delete item', 'error');
@@ -100,6 +104,24 @@ const ShoppingListPage = () => {
       refreshKitchenStats();
     } catch (err) {
       showToast('Failed to clear items', 'error');
+    }
+  };
+
+  const handleDownloadPdf = () => {
+    if (!items || items.length === 0) {
+      showToast('Your shopping list is empty. Add some ingredients first.', 'warning');
+      return;
+    }
+
+    try {
+      setDownloadingPdf(true);
+      exportShoppingListToPdf(items, user?.name || '');
+      showToast('Shopping list PDF downloaded successfully!', 'success');
+    } catch (err) {
+      console.error('Shopping list PDF generation failed:', err);
+      showToast('Failed to generate shopping list PDF. Please try again.', 'error');
+    } finally {
+      setDownloadingPdf(false);
     }
   };
 
@@ -124,7 +146,7 @@ const ShoppingListPage = () => {
           />
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
           <input
             type="number"
             min="0.1"
@@ -137,7 +159,7 @@ const ShoppingListPage = () => {
           <select
             value={unit}
             onChange={(e) => setUnit(e.target.value)}
-            className="px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm focus:bg-white focus:outline-none focus:border-culinary-500 transition"
+            className="flex-1 sm:flex-initial min-w-[90px] px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm focus:bg-white focus:outline-none focus:border-culinary-500 transition"
           >
             {COMMON_UNITS.map((u) => (
               <option key={u} value={u}>
@@ -149,7 +171,7 @@ const ShoppingListPage = () => {
           <button
             type="submit"
             disabled={adding}
-            className="px-5 py-2.5 rounded-xl bg-culinary-600 hover:bg-culinary-700 text-white font-bold text-xs shadow-soft transition active:scale-95 flex items-center gap-1.5 shrink-0"
+            className="w-full sm:w-auto min-h-[42px] px-5 py-2.5 rounded-xl bg-culinary-600 hover:bg-culinary-700 text-white font-bold text-xs shadow-soft transition active:scale-95 flex items-center justify-center gap-1.5 shrink-0"
           >
             <Plus className="w-4 h-4" />
             <span>{adding ? 'Adding...' : 'Add Item'}</span>
@@ -157,22 +179,35 @@ const ShoppingListPage = () => {
         </div>
       </form>
 
-      {/* Header with Clear Completed action */}
-      <div className="flex items-center justify-between text-xs text-slate-500 pt-2">
+      {/* Header with Download PDF and Clear Completed actions */}
+      <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 pt-2">
         <span>
           <strong className="text-navy-900">{pendingItems.length}</strong> items remaining
           {completedItems.length > 0 && ` • ${completedItems.length} checked off`}
         </span>
 
-        {completedItems.length > 0 && (
+        <div className="flex items-center gap-3 flex-wrap">
+          {completedItems.length > 0 && (
+            <button
+              type="button"
+              onClick={handleClearCompleted}
+              className="font-bold text-rose-600 hover:text-rose-700 hover:underline flex items-center gap-1"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Clear Completed ({completedItems.length})</span>
+            </button>
+          )}
+
           <button
-            onClick={handleClearCompleted}
-            className="font-bold text-rose-600 hover:text-rose-700 hover:underline flex items-center gap-1"
+            type="button"
+            onClick={handleDownloadPdf}
+            disabled={loading || downloadingPdf}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-navy-900 hover:bg-navy-800 text-white font-bold text-xs shadow-soft transition active:scale-95 disabled:opacity-60"
           >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Clear Completed ({completedItems.length})</span>
+            <Download className="w-3.5 h-3.5" />
+            <span>{downloadingPdf ? 'Generating PDF...' : 'Download PDF'}</span>
           </button>
-        )}
+        </div>
       </div>
 
       {/* Items Section */}

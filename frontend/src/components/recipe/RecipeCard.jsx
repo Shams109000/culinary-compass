@@ -1,22 +1,66 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Clock, Users, Heart, Sparkles, Plus, Check } from 'lucide-react';
+import { Clock, Users, Heart, ThumbsUp, Sparkles, Plus, Check } from 'lucide-react';
 import api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useKitchen } from '../../context/KitchenContext';
 import { useToast } from '../../context/ToastContext';
 import Badge from '../common/Badge';
+import { resolveRecipeImage, handleRecipeImageError } from '../../utils/recipeImages';
 
-const RecipeCard = ({ recipe, showFridgeMatch = false }) => {
+const RecipeCard = ({ recipe, showFridgeMatch = false, onFavoriteToggle }) => {
   const { isAuthenticated } = useAuth();
   const { addMissingIngredients } = useKitchen();
   const { showToast } = useToast();
 
-  const [isLiked, setIsLiked] = useState(recipe.isLiked || false);
+  const [isFavorited, setIsFavorited] = useState(Boolean(recipe.isFavorited));
+  const [isFavoriting, setIsFavoriting] = useState(false);
+  const [isLiked, setIsLiked] = useState(Boolean(recipe.isLiked));
   const [likesCount, setLikesCount] = useState(recipe.likes?.length || 0);
   const [isLiking, setIsLiking] = useState(false);
   const [isAddingMissing, setIsAddingMissing] = useState(false);
+
+  useEffect(() => {
+    setIsFavorited(Boolean(recipe.isFavorited));
+  }, [recipe._id, recipe.isFavorited]);
+
+  useEffect(() => {
+    setIsLiked(Boolean(recipe.isLiked));
+    setLikesCount(recipe.likes?.length || 0);
+  }, [recipe._id, recipe.isLiked, recipe.likes]);
+
+  const handleToggleFavorite = async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    if (!isAuthenticated) {
+      showToast('Please sign in to save favourite recipes', 'info');
+      return;
+    }
+
+    if (isFavoriting) return;
+
+    try {
+      setIsFavoriting(true);
+      if (isFavorited) {
+        const res = await api.delete(`/recipes/${recipe._id}/favorite`);
+        setIsFavorited(false);
+        showToast(res.data?.message || 'Recipe removed from favourites.', 'info');
+        onFavoriteToggle?.(recipe._id, false);
+      } else {
+        const res = await api.post(`/recipes/${recipe._id}/favorite`);
+        setIsFavorited(true);
+        showToast(res.data?.message || 'Recipe added to your favourites!', 'success');
+        onFavoriteToggle?.(recipe._id, true);
+      }
+    } catch (err) {
+      console.error('Favourite toggle error:', err);
+      showToast(err.response?.data?.message || 'Failed to update favourite status.', 'error');
+    } finally {
+      setIsFavoriting(false);
+    }
+  };
 
   const handleToggleLike = async (e) => {
     e.preventDefault();
@@ -32,18 +76,19 @@ const RecipeCard = ({ recipe, showFridgeMatch = false }) => {
     try {
       setIsLiking(true);
       if (isLiked) {
+        const res = await api.delete(`/recipes/${recipe._id}/like`);
         setIsLiked(false);
-        setLikesCount((prev) => Math.max(0, prev - 1));
-        await api.delete(`/recipes/${recipe._id}/like`);
+        setLikesCount(res.data.likesCount ?? Math.max(0, likesCount - 1));
+        showToast('Recipe like removed.', 'info');
       } else {
+        const res = await api.post(`/recipes/${recipe._id}/like`);
         setIsLiked(true);
-        setLikesCount((prev) => prev + 1);
-        await api.post(`/recipes/${recipe._id}/like`);
+        setLikesCount(res.data.likesCount ?? likesCount + 1);
+        showToast('Recipe liked!', 'success');
       }
     } catch (err) {
       console.error('Like toggle error:', err);
-      // Revert on error
-      setIsLiked(!isLiked);
+      showToast(err.response?.data?.message || 'Failed to update like status.', 'error');
     } finally {
       setIsLiking(false);
     }
@@ -83,14 +128,11 @@ const RecipeCard = ({ recipe, showFridgeMatch = false }) => {
       {/* Recipe Image Thumbnail */}
       <div className="relative aspect-[16/10] overflow-hidden bg-slate-100">
         <img
-          src={recipe.image}
+          src={resolveRecipeImage(recipe.image)}
           alt={recipe.title}
           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
           loading="lazy"
-          onError={(e) => {
-            e.target.src =
-              'https://images.unsplash.com/photo-1498837167922-ddd27525d352?auto=format&fit=crop&w=800&q=80';
-          }}
+          onError={handleRecipeImageError}
         />
 
         {/* Category Pill */}
@@ -100,18 +142,20 @@ const RecipeCard = ({ recipe, showFridgeMatch = false }) => {
           </span>
         </div>
 
-        {/* Like Heart Button */}
+        {/* Favourite Heart Button */}
         <button
-          onClick={handleToggleLike}
-          disabled={isLiking}
+          type="button"
+          onClick={handleToggleFavorite}
+          disabled={isFavoriting}
+          aria-label={isFavorited ? 'Remove from favourites' : 'Add to favourites'}
           className={`absolute top-3 right-3 p-2 rounded-full backdrop-blur-md transition ${
-            isLiked
+            isFavorited
               ? 'bg-rose-500 text-white shadow-sm'
               : 'bg-white/90 text-slate-600 hover:text-rose-500 hover:bg-white'
           }`}
-          title={isLiked ? 'Unlike' : 'Like'}
+          title={isFavorited ? 'Remove from favourites' : 'Add to favourites'}
         >
-          <Heart className={`w-4 h-4 ${isLiked ? 'fill-current' : ''}`} />
+          <Heart className={`w-4 h-4 ${isFavorited ? 'fill-current' : ''}`} />
         </button>
 
         {/* Fridge Match percentage ribbon if applicable */}
@@ -154,10 +198,18 @@ const RecipeCard = ({ recipe, showFridgeMatch = false }) => {
             {recipe.servings} {recipe.servings === 1 ? 'serving' : 'servings'}
           </span>
           <span>•</span>
-          <span className="flex items-center gap-1">
-            <Heart className="w-3.5 h-3.5 text-rose-400 fill-rose-400" />
-            {likesCount}
-          </span>
+          <button
+            type="button"
+            onClick={handleToggleLike}
+            disabled={isLiking}
+            className={`inline-flex items-center gap-1 transition hover:text-culinary-600 ${
+              isLiked ? 'text-culinary-600 font-bold' : ''
+            }`}
+            title={isLiked ? 'Unlike recipe' : 'Like recipe'}
+          >
+            <ThumbsUp className={`w-3.5 h-3.5 ${isLiked ? 'fill-current' : ''}`} />
+            <span>{likesCount}</span>
+          </button>
         </div>
 
         {/* Title */}

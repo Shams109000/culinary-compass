@@ -19,23 +19,19 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Response interceptor to catch unauthorized responses or format errors
+// Response interceptor: notify AuthContext when an authenticated session expires
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response && error.response.status === 401) {
-      // If token expired or invalid, clear local auth
-      const currentPath = window.location.pathname;
-      if (
-        currentPath.startsWith('/my-kitchen') ||
-        currentPath.startsWith('/dashboard') ||
-        currentPath.startsWith('/my-recipes') ||
-        currentPath.startsWith('/create-recipe') ||
-        currentPath.startsWith('/admin')
-      ) {
-        localStorage.removeItem('culinary_token');
-        localStorage.removeItem('culinary_user');
-        window.location.href = '/login';
+    const requestUrl = error.config?.url || '';
+    const isAuthEndpoint =
+      requestUrl.includes('/auth/login') ||
+      requestUrl.includes('/auth/register') ||
+      requestUrl.includes('/auth/me');
+
+    if (error.response && error.response.status === 401 && !isAuthEndpoint) {
+      if (localStorage.getItem('culinary_token')) {
+        window.dispatchEvent(new CustomEvent('cc:unauthorized'));
       }
     }
     return Promise.reject(error);

@@ -19,7 +19,7 @@ import LoadingState from '../components/common/LoadingState';
 
 const DashboardPage = () => {
   const { user } = useAuth();
-  const { pantryCount, shoppingCount, expiringCount } = useKitchen();
+  const { pantryCount, pantrySummary, shoppingCount, expiringCount } = useKitchen();
 
   const [loading, setLoading] = useState(true);
   const [fridgeRecipesCount, setFridgeRecipesCount] = useState(0);
@@ -58,9 +58,9 @@ const DashboardPage = () => {
 
   const statCards = [
     {
-      title: 'Fridge Items',
-      value: pantryCount,
-      desc: 'Tracked in your digital fridge',
+      title: 'Active Batches',
+      value: pantrySummary.totalBatches ?? pantryCount,
+      desc: `${pantrySummary.totalIngredients || 0} unique ingredients`,
       icon: Refrigerator,
       link: '/my-kitchen/fridge',
       color: 'text-sky-600 bg-sky-50 border-sky-100',
@@ -82,9 +82,12 @@ const DashboardPage = () => {
       color: 'text-amber-600 bg-amber-50 border-amber-100',
     },
     {
-      title: 'Expiring Soon',
+      title: 'Expiring / Expired',
       value: expiringCount,
-      desc: 'Use within 3 days',
+      desc:
+        pantrySummary.expiredBatches > 0
+          ? `${pantrySummary.expiredBatches} expired, ${pantrySummary.expiringSoonBatches} soon`
+          : 'Use within 3 days',
       icon: AlertTriangle,
       link: '/my-kitchen/fridge',
       color: expiringCount > 0 ? 'text-rose-600 bg-rose-50 border-rose-100' : 'text-slate-600 bg-slate-50 border-slate-100',
@@ -107,17 +110,17 @@ const DashboardPage = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 w-full md:w-auto">
           <Link
             to="/my-kitchen"
-            className="px-4 py-2.5 rounded-xl bg-culinary-600 hover:bg-culinary-700 text-white font-bold text-xs shadow-soft transition active:scale-95 flex items-center gap-1.5"
+            className="flex-1 sm:flex-initial min-h-[42px] px-4 py-2.5 rounded-xl bg-culinary-600 hover:bg-culinary-700 text-white font-bold text-xs shadow-soft transition active:scale-95 flex items-center justify-center gap-1.5 whitespace-nowrap"
           >
             <Sparkles className="w-4 h-4" />
             <span>Cook from Fridge</span>
           </Link>
           <Link
             to="/create-recipe"
-            className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition flex items-center gap-1.5"
+            className="flex-1 sm:flex-initial min-h-[42px] px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition flex items-center justify-center gap-1.5 whitespace-nowrap"
           >
             <PlusCircle className="w-4 h-4 text-slate-500" />
             <span>Add Recipe</span>
@@ -158,36 +161,66 @@ const DashboardPage = () => {
         })}
       </div>
 
+      {/* Batch Expiry Summary Strip */}
+      <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200/90 shadow-soft flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h3 className="text-sm font-bold text-navy-900">Pantry Batch Expiry Summary</h3>
+          <p className="text-xs text-slate-500">
+            Real-time health of all active ingredient batches in your kitchen
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2.5 text-xs font-bold">
+          <span className="px-3 py-1.5 rounded-xl bg-slate-100 text-navy-900">
+            Total Batches: {pantrySummary.totalBatches ?? pantryCount}
+          </span>
+          <span className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200">
+            Fresh: {pantrySummary.freshBatches || 0}
+          </span>
+          <span className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200">
+            Expiring Soon: {pantrySummary.expiringSoonBatches || 0}
+          </span>
+          <span className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200">
+            Expired: {pantrySummary.expiredBatches || 0}
+          </span>
+        </div>
+      </div>
+
       {/* Expiring Soon Alert section if items exist */}
       {expiringItems.length > 0 && (
         <div className="bg-amber-50/70 border border-amber-200 rounded-3xl p-6 sm:p-8 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <AlertTriangle className="w-5 h-5 text-amber-600" />
+              <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
               <h3 className="text-base font-bold text-amber-950">
-                Ingredients Expiring Soon ({expiringItems.length})
+                Batches Expiring Soon or Expired ({expiringItems.length})
               </h3>
             </div>
             <Link
               to="/my-kitchen/fridge"
-              className="text-xs font-bold text-amber-800 hover:underline"
+              className="text-xs font-bold text-amber-800 hover:underline shrink-0"
             >
               Manage Fridge →
             </Link>
           </div>
 
           <p className="text-xs text-amber-800/80 leading-relaxed">
-            Use these ingredients first before they spoil to eliminate food waste!
+            Use earliest-expiring batches first to eliminate food waste!
           </p>
 
           <div className="flex flex-wrap gap-2 pt-1">
             {expiringItems.map((item) => (
               <span
                 key={item._id}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-amber-200 text-xs font-bold text-amber-900 shadow-soft"
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border text-xs font-bold shadow-soft ${
+                  item.expiryStatus === 'expired'
+                    ? 'border-rose-300 text-rose-800'
+                    : 'border-amber-200 text-amber-900'
+                }`}
               >
                 <span>{item.ingredient}</span>
-                <span className="text-amber-600 font-medium">({item.quantity} {item.unit})</span>
+                <span className="font-medium opacity-75">
+                  ({item.quantity} {item.unit}) • {item.expiryLabel}
+                </span>
               </span>
             ))}
           </div>
@@ -196,9 +229,9 @@ const DashboardPage = () => {
 
       {/* Top Recipe Suggestions matching Fridge */}
       <div className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-xl font-extrabold text-navy-900 tracking-tight">
+            <h2 className="text-lg sm:text-xl font-extrabold text-navy-900 tracking-tight">
               Top Recipes for Your Fridge
             </h2>
             <p className="text-xs text-slate-500">
@@ -208,7 +241,7 @@ const DashboardPage = () => {
 
           <Link
             to="/my-kitchen"
-            className="text-xs font-bold text-culinary-600 hover:text-culinary-700 hover:underline flex items-center gap-1"
+            className="text-xs font-bold text-culinary-600 hover:text-culinary-700 hover:underline flex items-center gap-1 shrink-0"
           >
             <span>View all ({fridgeRecipesCount})</span>
             <ArrowRight className="w-3.5 h-3.5" />

@@ -1,10 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { ChefHat, PlusCircle, Sparkles, Filter } from 'lucide-react';
+import { ChefHat, PlusCircle } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import RecipeCard from '../components/recipe/RecipeCard';
-import LoadingState from '../components/common/LoadingState';
+import SearchBar from '../components/common/SearchBar';
 import EmptyState from '../components/common/EmptyState';
 
 const CATEGORIES = [
@@ -24,6 +24,7 @@ const CommunityPage = () => {
   const { isAuthenticated } = useAuth();
   const [recipes, setRecipes] = useState([]);
   const [category, setCategory] = useState('All');
+  const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -32,7 +33,7 @@ const CommunityPage = () => {
         setLoading(true);
         const params = new URLSearchParams();
         if (category !== 'All') params.append('category', category);
-        params.append('limit', 24);
+        params.append('limit', 100);
         params.append('sort', 'popular');
 
         const res = await api.get(`/recipes?${params.toString()}`);
@@ -46,6 +47,19 @@ const CommunityPage = () => {
     fetchCommunity();
   }, [category]);
 
+  const filteredRecipes = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    if (!term) return recipes;
+
+    return recipes.filter((recipe) => {
+      const title = (recipe.title || recipe.name || '').toLowerCase();
+      const description = (recipe.description || recipe.content || '').toLowerCase();
+      const author = (recipe.user?.name || recipe.user?.username || '').toLowerCase();
+
+      return title.includes(term) || description.includes(term) || author.includes(term);
+    });
+  }, [recipes, search]);
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 w-full">
       {/* Header Banner */}
@@ -55,7 +69,7 @@ const CommunityPage = () => {
             <ChefHat className="w-4 h-4" />
             <span>Community Kitchen</span>
           </div>
-          <h1 className="text-3xl font-extrabold text-navy-900 tracking-tight">
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-navy-900 tracking-tight">
             Shared Recipes from Food Lovers
           </h1>
           <p className="text-sm text-slate-500 mt-1">
@@ -71,6 +85,15 @@ const CommunityPage = () => {
           <span>Submit Your Recipe</span>
         </Link>
       </div>
+
+      {/* Search Bar */}
+      <SearchBar
+        value={search}
+        onChange={setSearch}
+        onClear={() => setSearch('')}
+        placeholder="Search community posts by recipe title, description, or author..."
+        className="w-full"
+      />
 
       {/* Categories Bar */}
       <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
@@ -96,17 +119,27 @@ const CommunityPage = () => {
             <div key={i} className="h-80 bg-white rounded-2xl animate-pulse border border-slate-200"></div>
           ))}
         </div>
-      ) : recipes.length === 0 ? (
-        <EmptyState
-          icon={ChefHat}
-          title="No community recipes yet"
-          description="Be the first to share a culinary masterpiece with our home cooking community!"
-          actionLabel="Create Recipe"
-          onAction={() => (window.location.href = '/create-recipe')}
-        />
+      ) : filteredRecipes.length === 0 ? (
+        search.trim() ? (
+          <EmptyState
+            icon={ChefHat}
+            title="No community posts found."
+            description="No community recipes match your search. Try another title, description, or author name."
+            actionLabel="Clear Search"
+            onAction={() => setSearch('')}
+          />
+        ) : (
+          <EmptyState
+            icon={ChefHat}
+            title="No community recipes yet"
+            description="Be the first to share a culinary masterpiece with our home cooking community!"
+            actionLabel="Create Recipe"
+            onAction={() => (window.location.href = '/create-recipe')}
+          />
+        )
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {recipes.map((recipe) => (
+          {filteredRecipes.map((recipe) => (
             <RecipeCard key={recipe._id} recipe={recipe} />
           ))}
         </div>

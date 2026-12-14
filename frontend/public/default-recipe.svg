@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" role="img" aria-label="Culinary Compass Default Recipe">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a" />
+      <stop offset="55%" stop-color="#1e293b" />
+      <stop offset="100%" stop-color="#064e3b" />
+    </linearGradient>
+    <radialGradient id="plateGlow" cx="50%" cy="48%" r="42%">
+      <stop offset="0%" stop-color="#22c55e" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#22c55e" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+
+  <rect width="800" height="500" fill="url(#bg)" />
+  <circle cx="400" cy="235" r="210" fill="url(#plateGlow)" />
+
+  <!-- Subtle culinary compass rings -->
+  <circle cx="400" cy="230" r="142" fill="none" stroke="#334155" stroke-width="2" stroke-dasharray="6 8" />
+  <circle cx="400" cy="230" r="118" fill="#f8fafc" stroke="#cbd5e1" stroke-width="4" />
+  <circle cx="400" cy="230" r="92" fill="#ffffff" stroke="#e2e8f0" stroke-width="2" />
+
+  <!-- Fresh green herb & garnish motif -->
+  <path d="M400 165 C430 175, 446 205, 434 236 C414 236, 394 218, 400 165 Z" fill="#16a34a" />
+  <path d="M400 185 C368 188, 348 212, 358 242 C382 244, 402 222, 400 185 Z" fill="#22c55e" />
+  <path d="M366 258 C385 245, 422 246, 442 260 C430 284, 380 286, 366 258 Z" fill="#f59e0b" opacity="0.9" />
+  <circle cx="384" cy="242" r="11" fill="#ef4444" opacity="0.9" />
+  <circle cx="422" cy="242" r="9" fill="#f97316" opacity="0.9" />
+
+  <!-- Fork & knife accents -->
+  <g stroke="#94a3b8" stroke-width="5" stroke-linecap="round" fill="none">
+    <path d="M236 165 L236 295" />
+    <path d="M226 165 L226 205 M236 165 L236 205 M246 165 L246 205" />
+    <path d="M226 205 Q236 220 246 205" />
+    <path d="M564 165 L564 295" />
+    <path d="M564 165 C578 175, 578 215, 564 230" fill="#94a3b8" />
+  </g>
+
+  <!-- Brand footer -->
+  <text x="400" y="418" text-anchor="middle" fill="#e2e8f0" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="22" font-weight="700" letter-spacing="1.5">
+    CULINARY COMPASS
+  </text>
+  <text x="400" y="446" text-anchor="middle" fill="#86efac" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="13" font-weight="600" letter-spacing="2.5">
+    FRESH HOMEMADE RECIPE
+  </text>
+</svg>

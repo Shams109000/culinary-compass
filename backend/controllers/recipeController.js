@@ -1,6 +1,48 @@
+const mongoose = require('mongoose');
 const Recipe = require('../models/Recipe');
 const Pantry = require('../models/Pantry');
+const User = require('../models/User');
 const { evaluateRecipeAgainstPantry } = require('../services/matchingService');
+const {
+  isValidRecipeImageValue,
+  normalizeRecipeImage,
+  deleteLocalRecipeImage,
+} = require('../utils/fileCleanup');
+
+const getUserFavoriteIdSet = async (userId) => {
+  if (!userId) return new Set();
+  const userDoc = await User.findById(userId).select('favorites');
+  return new Set((userDoc?.favorites || []).map((favId) => favId.toString()));
+};
+
+const attachUserRecipeFlags = (recipeObj, user, favoriteIdSet) => {
+  const userIdStr = user?._id?.toString();
+  return {
+    ...recipeObj,
+    isLiked: userIdStr
+      ? Array.isArray(recipeObj.likes) && recipeObj.likes.some((id) => id.toString() === userIdStr)
+      : false,
+    isFavorited: userIdStr ? favoriteIdSet.has(recipeObj._id.toString()) : false,
+  };
+};
+
+// @desc    Upload a recipe image file
+// @route   POST /api/recipes/upload-image
+// @access  Private
+const uploadRecipeImageHandler = (req, res) => {
+  if (!req.file) {
+    return res.status(400).json({
+      success: false,
+      message: 'Please select an image file to upload.',
+    });
+  }
+
+  return res.status(201).json({
+    success: true,
+    message: 'Recipe image uploaded successfully!',
+    imageUrl: `/uploads/recipes/${req.file.filename}`,
+  });
+};
 
 // @desc    Get all public recipes with search, filter, sort & pagination
 // @route   GET /api/recipes
@@ -43,12 +85,17 @@ const getRecipes = async (req, res, next) => {
       .skip(skip)
       .limit(Number(limit));
 
+    const favoriteIdSet = await getUserFavoriteIdSet(req.user?._id);
+    const hydratedRecipes = recipes.map((recipe) =>
+      attachUserRecipeFlags(recipe.toObject(), req.user, favoriteIdSet)
+    );
+
     res.status(200).json({
       success: true,
       total,
       page: Number(page),
       pages: Math.ceil(total / Number(limit)),
-      recipes,
+      recipes: hydratedRecipes,
     });
   } catch (error) {
     next(error);
@@ -60,6 +107,10 @@ const getRecipes = async (req, res, next) => {
 // @access  Public (with optional auth)
 const getRecipeById = async (req, res, next) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid recipe ID' });
+    }
+
     const recipe = await Recipe.findById(req.params.id).populate('user', 'name email');
 
     if (!recipe) {
@@ -74,17 +125,19 @@ const getRecipeById = async (req, res, next) => {
     }
 
     let evaluatedRecipe = recipe.toObject();
+    const favoriteIdSet = await getUserFavoriteIdSet(req.user?._id);
 
-    // If logged in, evaluate recipe against user's pantry
+    // If logged in, evaluate recipe against user's active pantry batches
     if (req.user) {
-      const pantryItems = await Pantry.find({ user: req.user._id });
+      const pantryItems = await Pantry.find({
+        user: req.user._id,
+        isDepleted: { $ne: true },
+        quantity: { $gt: 0 },
+      });
       evaluatedRecipe = evaluateRecipeAgainstPantry(recipe, pantryItems);
-      evaluatedRecipe.isLiked = recipe.likes.some(
-        (id) => id.toString() === req.user._id.toString()
-      );
-    } else {
-      evaluatedRecipe.isLiked = false;
     }
+
+    evaluatedRecipe = attachUserRecipeFlags(evaluatedRecipe, req.user, favoriteIdSet);
 
     res.status(200).json({
       success: true,
@@ -102,8 +155,12 @@ const getRecipesFromFridge = async (req, res, next) => {
   try {
     const { category, canCookNow, minMatch = 0 } = req.query;
 
-    // 1. Fetch user's pantry
-    const pantryItems = await Pantry.find({ user: req.user._id });
+    // 1. Fetch user's active pantry batches
+    const pantryItems = await Pantry.find({
+      user: req.user._id,
+      isDepleted: { $ne: true },
+      quantity: { $gt: 0 },
+    });
 
     if (pantryItems.length === 0) {
       return res.status(200).json({
@@ -125,14 +182,12 @@ const getRecipesFromFridge = async (req, res, next) => {
     }
 
     const allRecipes = await Recipe.find(recipeQuery).populate('user', 'name email');
+    const favoriteIdSet = await getUserFavoriteIdSet(req.user?._id);
 
     // 3. Evaluate each recipe against pantry items
     let matchedRecipes = allRecipes.map((recipe) => {
       const evaluated = evaluateRecipeAgainstPantry(recipe, pantryItems);
-      evaluated.isLiked = recipe.likes.some(
-        (id) => id.toString() === req.user._id.toString()
-      );
-      return evaluated;
+      return attachUserRecipeFlags(evaluated, req.user, favoriteIdSet);
     });
 
     // 4. Filter by criteria
@@ -177,10 +232,126 @@ const getMyRecipes = async (req, res, next) => {
       .populate('user', 'name email')
       .sort({ createdAt: -1 });
 
+    const favoriteIdSet = await getUserFavoriteIdSet(req.user?._id);
+    const hydratedRecipes = recipes.map((recipe) =>
+      attachUserRecipeFlags(recipe.toObject(), req.user, favoriteIdSet)
+    );
+
     res.status(200).json({
       success: true,
-      count: recipes.length,
-      recipes,
+      count: hydratedRecipes.length,
+      recipes: hydratedRecipes,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Get current user's private favourite recipes
+// @route   GET /api/recipes/favorites
+// @access  Private
+const getFavoriteRecipes = async (req, res, next) => {
+  try {
+    const userDoc = await User.findById(req.user._id).select('favorites');
+    const rawFavIds = (userDoc?.favorites || []).map((favId) => favId.toString());
+
+    if (rawFavIds.length === 0) {
+      return res.status(200).json({
+        success: true,
+        count: 0,
+        recipes: [],
+      });
+    }
+
+    const accessibleRecipes = await Recipe.find({
+      _id: { $in: rawFavIds },
+      $or: [{ status: 'public' }, { user: req.user._id }],
+    }).populate('user', 'name email');
+
+    const byId = new Map(accessibleRecipes.map((r) => [r._id.toString(), r]));
+    // Preserve most recently favourited first
+    const orderedRecipes = [...rawFavIds]
+      .reverse()
+      .map((favId) => byId.get(favId))
+      .filter(Boolean);
+
+    const favoriteIdSet = new Set(rawFavIds);
+    const hydratedRecipes = orderedRecipes.map((recipe) =>
+      attachUserRecipeFlags(recipe.toObject(), req.user, favoriteIdSet)
+    );
+
+    res.status(200).json({
+      success: true,
+      count: hydratedRecipes.length,
+      recipes: hydratedRecipes,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Add a recipe to the current user's private favourites
+// @route   POST /api/recipes/:id/favorite
+// @access  Private
+const addFavoriteRecipe = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: 'Invalid recipe ID' });
+    }
+
+    const recipe = await Recipe.findById(id);
+    if (!recipe) {
+      return res.status(404).json({ success: false, message: 'Recipe not found' });
+    }
+
+    if (
+      recipe.status === 'private' &&
+      recipe.user.toString() !== req.user._id.toString() &&
+      req.user.role !== 'admin'
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'Not authorized to favourite this private recipe',
+      });
+    }
+
+    await User.findByIdAndUpdate(
+      req.user._id,
+      { $addToSet: { favorites: recipe._id } },
+      { new: true }
+    );
+
+    res.status(200).json({
+      success: true,
+      isFavorited: true,
+      message: 'Recipe added to your favourites!',
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Remove a recipe from the current user's private favourites
+// @route   DELETE /api/recipes/:id/favorite
+// @access  Private
+const removeFavoriteRecipe = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: 'Invalid recipe ID' });
+    }
+
+    await User.findByIdAndUpdate(
+      req.user._id,
+      { $pull: { favorites: new mongoose.Types.ObjectId(id) } },
+      { new: true }
+    );
+
+    res.status(200).json({
+      success: true,
+      isFavorited: false,
+      message: 'Recipe removed from favourites.',
     });
   } catch (error) {
     next(error);
@@ -225,6 +396,13 @@ const createRecipe = async (req, res, next) => {
       });
     }
 
+    if (!isValidRecipeImageValue(image)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide a valid http(s) image URL or upload an image file.',
+      });
+    }
+
     const newRecipe = await Recipe.create({
       user: req.user._id,
       title: title.trim(),
@@ -235,7 +413,7 @@ const createRecipe = async (req, res, next) => {
         unit: i.unit || 'pieces',
       })),
       instructions: instructions.map((s) => s.trim()).filter(Boolean),
-      image: image && image.trim() ? image.trim() : 'https://images.unsplash.com/photo-1498837167922-ddd27525d352?auto=format&fit=crop&w=800&q=80',
+      image: normalizeRecipeImage(image),
       category,
       cookingTime: Number(cookingTime),
       servings: Number(servings) || 2,
@@ -288,12 +466,21 @@ const updateRecipe = async (req, res, next) => {
       status,
     } = req.body;
 
+    if (image !== undefined && !isValidRecipeImageValue(image)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide a valid http(s) image URL or upload an image file.',
+      });
+    }
+
+    const previousImage = recipe.image;
+
     if (title) recipe.title = title.trim();
     if (description) recipe.description = description.trim();
     if (category) recipe.category = category;
     if (cookingTime) recipe.cookingTime = Number(cookingTime);
     if (servings) recipe.servings = Number(servings);
-    if (image) recipe.image = image.trim();
+    if (image !== undefined) recipe.image = normalizeRecipeImage(image);
     if (status) recipe.status = status;
 
     if (Array.isArray(ingredients) && ingredients.length > 0) {
@@ -309,6 +496,10 @@ const updateRecipe = async (req, res, next) => {
     }
 
     const updated = await recipe.save();
+    if (previousImage && previousImage !== updated.image) {
+      await deleteLocalRecipeImage(previousImage);
+    }
+
     const populated = await updated.populate('user', 'name email');
 
     res.status(200).json({
@@ -342,7 +533,10 @@ const deleteRecipe = async (req, res, next) => {
       });
     }
 
+    const oldImage = recipe.image;
     await recipe.deleteOne();
+    await User.updateMany({ favorites: recipe._id }, { $pull: { favorites: recipe._id } });
+    await deleteLocalRecipeImage(oldImage);
 
     res.status(200).json({
       success: true,
@@ -423,9 +617,13 @@ module.exports = {
   getRecipeById,
   getRecipesFromFridge,
   getMyRecipes,
+  getFavoriteRecipes,
+  addFavoriteRecipe,
+  removeFavoriteRecipe,
   createRecipe,
   updateRecipe,
   deleteRecipe,
   likeRecipe,
   unlikeRecipe,
+  uploadRecipeImageHandler,
 };

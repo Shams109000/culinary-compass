@@ -63,15 +63,15 @@ const ProfilePage = () => {
         </p>
       </div>
 
-      <div className="bg-white rounded-3xl border border-slate-200/90 shadow-soft-lg p-6 sm:p-8 space-y-8">
+      <div className="bg-white rounded-3xl border border-slate-200/90 shadow-soft-lg p-5 sm:p-8 space-y-8">
         {/* User Card Overview */}
-        <div className="flex items-center gap-4 pb-6 border-b border-slate-100">
-          <div className="w-16 h-16 rounded-2xl bg-navy-900 text-white flex items-center justify-center text-2xl font-black shadow-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-4 pb-6 border-b border-slate-100">
+          <div className="w-16 h-16 rounded-2xl bg-navy-900 text-white flex items-center justify-center text-2xl font-black shadow-sm shrink-0">
             {user?.name?.charAt(0).toUpperCase()}
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-xl font-bold text-navy-900">{user?.name}</h2>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-xl font-bold text-navy-900 break-words">{user?.name}</h2>
               <span
                 className={`text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
                   user?.role === 'admin'
@@ -82,7 +82,7 @@ const ProfilePage = () => {
                 {user?.role}
               </span>
             </div>
-            <p className="text-xs text-slate-500">{user?.email}</p>
+            <p className="text-xs text-slate-500 break-all">{user?.email}</p>
             <p className="text-[11px] text-slate-400 mt-1 flex items-center gap-1">
               <Calendar className="w-3.5 h-3.5" /> Member since {formattedDate}
             </p>
@@ -169,7 +169,7 @@ const ProfilePage = () => {
             <button
               type="submit"
               disabled={submitting}
-              className="px-6 py-2.5 rounded-xl bg-culinary-600 hover:bg-culinary-700 text-white font-bold text-xs shadow-soft transition active:scale-95 disabled:opacity-60"
+              className="w-full sm:w-auto min-h-[42px] px-6 py-2.5 rounded-xl bg-culinary-600 hover:bg-culinary-700 text-white font-bold text-xs shadow-soft transition active:scale-95 disabled:opacity-60"
             >
               {submitting ? 'Saving...' : 'Update Profile'}
             </button>

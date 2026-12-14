@@ -5,6 +5,7 @@ import api from '../services/api';
 import { useToast } from '../context/ToastContext';
 import LoadingState from '../components/common/LoadingState';
 import EmptyState from '../components/common/EmptyState';
+import { resolveRecipeImage, handleRecipeImageError } from '../utils/recipeImages';
 
 const MyRecipesPage = () => {
   const { showToast } = useToast();
@@ -33,9 +34,9 @@ const MyRecipesPage = () => {
     try {
       await api.delete(`/recipes/${id}`);
       setRecipes((prev) => prev.filter((r) => r._id !== id));
-      showToast('Recipe deleted successfully', 'success');
+      showToast('Recipe deleted successfully!', 'success');
     } catch (err) {
-      showToast('Failed to delete recipe', 'error');
+      showToast(err.response?.data?.message || 'Failed to delete recipe. Please try again.', 'error');
     }
   };
 
@@ -48,7 +49,7 @@ const MyRecipesPage = () => {
             <ChefHat className="w-4 h-4" />
             <span>My Creations</span>
           </div>
-          <h1 className="text-3xl font-extrabold text-navy-900 tracking-tight">
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-navy-900 tracking-tight">
             My Recipes ({recipes.length})
           </h1>
           <p className="text-sm text-slate-500 mt-1">
@@ -86,9 +87,11 @@ const MyRecipesPage = () => {
               <div>
                 <div className="relative aspect-[16/10] overflow-hidden bg-slate-100">
                   <img
-                    src={recipe.image}
+                    src={resolveRecipeImage(recipe.image)}
                     alt={recipe.title}
                     className="w-full h-full object-cover"
+                    loading="lazy"
+                    onError={handleRecipeImageError}
                   />
                   <div className="absolute top-3 left-3">
                     <span className="text-xs font-semibold px-2.5 py-1 bg-white/95 backdrop-blur-md text-navy-900 rounded-lg shadow-sm">
@@ -141,14 +144,14 @@ const MyRecipesPage = () => {
                 <div className="flex items-center gap-1.5">
                   <Link
                     to={`/edit-recipe/${recipe._id}`}
-                    className="p-2 text-slate-600 hover:text-navy-900 hover:bg-white rounded-xl transition"
+                    className="p-2.5 sm:p-2 text-slate-600 hover:text-navy-900 hover:bg-white rounded-xl transition"
                     title="Edit recipe"
                   >
                     <Edit3 className="w-4 h-4" />
                   </Link>
                   <button
                     onClick={() => handleDelete(recipe._id, recipe.title)}
-                    className="p-2 text-slate-400 hover:text-rose-600 hover:bg-white rounded-xl transition"
+                    className="p-2.5 sm:p-2 text-slate-400 hover:text-rose-600 hover:bg-white rounded-xl transition"
                     title="Delete recipe"
                   >
                     <Trash2 className="w-4 h-4" />

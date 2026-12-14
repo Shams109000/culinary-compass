@@ -14,6 +14,7 @@ import {
 import api from '../services/api';
 import { useToast } from '../context/ToastContext';
 import LoadingState from '../components/common/LoadingState';
+import { resolveRecipeImage, handleRecipeImageError } from '../utils/recipeImages';
 
 const AdminDashboardPage = () => {
   const { showToast } = useToast();
@@ -140,10 +141,10 @@ const AdminDashboardPage = () => {
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-3 border-b border-slate-200">
+      <div className="flex items-center gap-3 border-b border-slate-200 overflow-x-auto scrollbar-none">
         <button
           onClick={() => setActiveTab('recipes')}
-          className={`py-3 px-4 text-sm font-bold border-b-2 transition ${
+          className={`py-3 px-4 text-sm font-bold border-b-2 whitespace-nowrap transition ${
             activeTab === 'recipes'
               ? 'border-culinary-600 text-culinary-700'
               : 'border-transparent text-slate-500 hover:text-navy-900'
@@ -153,7 +154,7 @@ const AdminDashboardPage = () => {
         </button>
         <button
           onClick={() => setActiveTab('users')}
-          className={`py-3 px-4 text-sm font-bold border-b-2 transition ${
+          className={`py-3 px-4 text-sm font-bold border-b-2 whitespace-nowrap transition ${
             activeTab === 'users'
               ? 'border-culinary-600 text-culinary-700'
               : 'border-transparent text-slate-500 hover:text-navy-900'
@@ -184,9 +185,10 @@ const AdminDashboardPage = () => {
                     <td className="py-3 px-4 font-bold text-navy-900 max-w-xs truncate">
                       <div className="flex items-center gap-2">
                         <img
-                          src={r.image}
+                          src={resolveRecipeImage(r.image)}
                           alt=""
                           className="w-9 h-9 rounded-lg object-cover bg-slate-100"
+                          onError={handleRecipeImageError}
                         />
                         <a
                           href={`/recipe/${r._id}`}

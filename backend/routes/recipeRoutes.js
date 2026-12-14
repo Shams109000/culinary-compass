@@ -5,20 +5,28 @@ const {
   getRecipeById,
   getRecipesFromFridge,
   getMyRecipes,
+  getFavoriteRecipes,
+  addFavoriteRecipe,
+  removeFavoriteRecipe,
   createRecipe,
   updateRecipe,
   deleteRecipe,
   likeRecipe,
   unlikeRecipe,
+  uploadRecipeImageHandler,
 } = require('../controllers/recipeController');
 const { protect, optionalAuth } = require('../middleware/authMiddleware');
+const { uploadRecipeImage } = require('../middleware/uploadMiddleware');
+
+router.post('/upload-image', protect, uploadRecipeImage, uploadRecipeImageHandler);
 
 router.route('/')
-  .get(getRecipes)
+  .get(optionalAuth, getRecipes)
   .post(protect, createRecipe);
 
 router.get('/from-fridge', protect, getRecipesFromFridge);
 router.get('/my', protect, getMyRecipes);
+router.get('/favorites', protect, getFavoriteRecipes);
 
 router.route('/:id')
   .get(optionalAuth, getRecipeById)
@@ -28,5 +36,9 @@ router.route('/:id')
 router.route('/:id/like')
   .post(protect, likeRecipe)
   .delete(protect, unlikeRecipe);
+
+router.route('/:id/favorite')
+  .post(protect, addFavoriteRecipe)
+  .delete(protect, removeFavoriteRecipe);
 
 module.exports = router;

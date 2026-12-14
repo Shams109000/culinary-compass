@@ -1,62 +1,99 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import api from '../services/api';
 
 const AuthContext = createContext(null);
 
-export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(null);
-  const [token, setToken] = useState(localStorage.getItem('culinary_token') || null);
-  const [loading, setLoading] = useState(true);
+const readStoredUser = () => {
+  try {
+    const token = localStorage.getItem('culinary_token');
+    const raw = localStorage.getItem('culinary_user');
+    if (!token || !raw) return null;
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+};
 
-  // Initialize auth on load
+export const AuthProvider = ({ children }) => {
+  const [user, setUser] = useState(readStoredUser);
+  const [token, setToken] = useState(() => localStorage.getItem('culinary_token') || null);
+  const [loading, setLoading] = useState(() => Boolean(localStorage.getItem('culinary_token')));
+
+  const clearAuthStorage = useCallback(() => {
+    localStorage.removeItem('culinary_token');
+    localStorage.removeItem('culinary_user');
+    delete api.defaults.headers.common.Authorization;
+    setToken(null);
+    setUser(null);
+  }, []);
+
+  // Verify stored JWT on mount without logging out on transient network errors
   useEffect(() => {
     const fetchUser = async () => {
       const storedToken = localStorage.getItem('culinary_token');
-      if (storedToken) {
-        try {
-          const res = await api.get('/auth/me');
-          setUser(res.data.user);
-        } catch (err) {
-          console.error('Failed to authenticate stored token:', err.message);
-          localStorage.removeItem('culinary_token');
-          localStorage.removeItem('culinary_user');
-          setUser(null);
-          setToken(null);
-        }
+      if (!storedToken) {
+        setLoading(false);
+        return;
       }
-      setLoading(false);
+
+      try {
+        const res = await api.get('/auth/me');
+        setUser(res.data.user);
+        localStorage.setItem('culinary_user', JSON.stringify(res.data.user));
+      } catch (err) {
+        console.error('Failed to verify stored session:', err.message);
+        if (err.response && (err.response.status === 401 || err.response.status === 403)) {
+          clearAuthStorage();
+        }
+      } finally {
+        setLoading(false);
+      }
     };
 
     fetchUser();
-  }, []);
+  }, [clearAuthStorage]);
 
-  const login = async (email, password) => {
-    const res = await api.post('/auth/login', { email, password });
-    const { token: receivedToken, user: receivedUser } = res.data;
+  // Listen for session expiration events from Axios interceptor
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      clearAuthStorage();
+    };
+    window.addEventListener('cc:unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('cc:unauthorized', handleUnauthorized);
+  }, [clearAuthStorage]);
 
+  const persistSession = (receivedToken, receivedUser) => {
     localStorage.setItem('culinary_token', receivedToken);
     localStorage.setItem('culinary_user', JSON.stringify(receivedUser));
+    api.defaults.headers.common.Authorization = `Bearer ${receivedToken}`;
     setToken(receivedToken);
     setUser(receivedUser);
+  };
+
+  const login = async (email, password) => {
+    const res = await api.post('/auth/login', {
+      email: String(email || '').trim(),
+      password,
+    });
+    const { token: receivedToken, user: receivedUser } = res.data;
+    persistSession(receivedToken, receivedUser);
     return receivedUser;
   };
 
   const register = async (name, email, password) => {
-    const res = await api.post('/auth/register', { name, email, password });
+    const res = await api.post('/auth/register', {
+      name: String(name || '').trim(),
+      email: String(email || '').trim(),
+      password,
+    });
     const { token: receivedToken, user: receivedUser } = res.data;
-
-    localStorage.setItem('culinary_token', receivedToken);
-    localStorage.setItem('culinary_user', JSON.stringify(receivedUser));
-    setToken(receivedToken);
-    setUser(receivedUser);
+    persistSession(receivedToken, receivedUser);
     return receivedUser;
   };
 
   const logout = () => {
-    localStorage.removeItem('culinary_token');
-    localStorage.removeItem('culinary_user');
-    setToken(null);
-    setUser(null);
+    clearAuthStorage();
+    return true;
   };
 
   const updateUser = (updatedUser) => {
@@ -70,7 +107,7 @@ export const AuthProvider = ({ children }) => {
         user,
         token,
         loading,
-        isAuthenticated: !!user,
+        isAuthenticated: Boolean(user && token),
         isAdmin: user?.role === 'admin',
         login,
         register,

@@ -1,125 +1,152 @@
 const Pantry = require('../models/Pantry');
+const {
+  PANTRY_CATEGORIES,
+  CATEGORY_DEFAULT_DAYS,
+  toLocalDateKey,
+  parseLocalDateKeyToDate,
+  addDaysToDateKey,
+  getSuggestedExpiryDateKey,
+} = require('../config/expiryConfig');
+const {
+  normalizePantryIngredientKey,
+  normalizeUnitKey,
+  ensureLegacyBatchesMigrated,
+  computeBatchStatus,
+  sortBatchesFIFO,
+  buildGroupedPantry,
+  addOrMergeBatch,
+  consumeIngredientFIFO,
+} = require('../services/pantryBatchService');
+const { matchesIngredient } = require('../services/matchingService');
 
-// @desc    Get all pantry items for logged-in user with optional search & category filter
+// Map legacy categories to new categories for seamless filtering
+const CATEGORY_FILTER_ALIASES = {
+  Vegetables: ['Vegetables', 'Produce'],
+  Fruits: ['Fruits', 'Produce'],
+  'Dairy Products': ['Dairy Products', 'Dairy & Eggs'],
+  Eggs: ['Eggs', 'Dairy & Eggs'],
+  Meat: ['Meat', 'Meat & Seafood'],
+  'Fish & Seafood': ['Fish & Seafood', 'Meat & Seafood'],
+  'Grains & Cereals': ['Grains & Cereals', 'Pantry & Grains'],
+  'Bakery Products': ['Bakery Products', 'Bakery'],
+};
+
+// @desc    Get active pantry batches, grouped ingredients, and expiry summary
 // @route   GET /api/pantry
 // @access  Private
 const getPantryItems = async (req, res, next) => {
   try {
-    const { search, category, sort } = req.query;
+    await ensureLegacyBatchesMigrated(req.user._id);
+
+    const { search, category, sort, includeDepleted } = req.query;
     const query = { user: req.user._id };
 
+    if (includeDepleted !== 'true') {
+      query.isDepleted = { $ne: true };
+      query.quantity = { $gt: 0 };
+    }
+
     if (category && category !== 'All') {
-      query.category = category;
+      const aliases = CATEGORY_FILTER_ALIASES[category];
+      query.category = aliases ? { $in: aliases } : category;
     }
 
-    if (search) {
-      query.ingredient = { $regex: search.trim(), $options: 'i' };
+    if (search && search.trim()) {
+      const escaped = search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      query.ingredient = { $regex: escaped, $options: 'i' };
     }
 
-    let sortOption = { createdAt: -1 };
-    if (sort === 'expiry') {
-      sortOption = { expiryDate: 1 };
-    } else if (sort === 'name') {
-      sortOption = { ingredient: 1 };
+    let rawBatches = await Pantry.find(query);
+    const todayKey = toLocalDateKey(new Date());
+
+    let formattedBatches = rawBatches.map((doc) => computeBatchStatus(doc, todayKey));
+
+    if (sort === 'name') {
+      formattedBatches.sort((a, b) => a.ingredient.localeCompare(b.ingredient));
     } else if (sort === 'quantity') {
-      sortOption = { quantity: -1 };
+      formattedBatches.sort((a, b) => b.quantity - a.quantity);
+    } else if (sort === 'newest') {
+      formattedBatches.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    } else {
+      // Default FIFO order: earliest expiry first, then oldest createdAt
+      formattedBatches = sortBatchesFIFO(formattedBatches);
     }
 
-    const items = await Pantry.find(query).sort(sortOption);
-
-    // Compute status flags for frontend
-    const now = new Date();
-    const threeDaysFromNow = new Date();
-    threeDaysFromNow.setDate(now.getDate() + 3);
-
-    const formattedItems = items.map((doc) => {
-      const item = doc.toObject();
-      let expiryStatus = 'good';
-      let daysLeft = null;
-
-      if (item.expiryDate) {
-        const exp = new Date(item.expiryDate);
-        const diffTime = exp.getTime() - now.getTime();
-        daysLeft = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-
-        if (daysLeft < 0) {
-          expiryStatus = 'expired';
-        } else if (daysLeft <= 3) {
-          expiryStatus = 'expiring-soon';
-        }
-      }
-
-      return {
-        ...item,
-        expiryStatus,
-        daysLeft,
-      };
-    });
+    const { groupedIngredients, summary } = buildGroupedPantry(formattedBatches);
 
     res.status(200).json({
       success: true,
-      count: formattedItems.length,
-      items: formattedItems,
+      count: formattedBatches.length,
+      items: formattedBatches, // preserved for backwards compatibility
+      batches: formattedBatches,
+      groupedIngredients,
+      summary,
     });
   } catch (error) {
     next(error);
   }
 };
 
-// @desc    Add a new pantry item
+// @desc    Add a pantry batch (merges only if same ingredient + day + expiryDate + unit)
 // @route   POST /api/pantry
 // @access  Private
 const addPantryItem = async (req, res, next) => {
   try {
-    const { ingredient, quantity, unit, category, expiryDate } = req.body;
+    const { ingredient, quantity, expiryDate, addedDate } = req.body;
 
-    if (!ingredient || !ingredient.trim()) {
+    if (!ingredient || !String(ingredient).trim()) {
       return res.status(400).json({
         success: false,
         message: 'Ingredient name is required',
       });
     }
 
-    // Check if user already has this exact ingredient
-    const existing = await Pantry.findOne({
-      user: req.user._id,
-      ingredient: { $regex: `^${ingredient.trim()}$`, $options: 'i' },
-    });
-
-    if (existing) {
-      // If it exists, we can increment quantity
-      existing.quantity += Number(quantity) || 1;
-      if (unit) existing.unit = unit;
-      if (category) existing.category = category;
-      if (expiryDate) existing.expiryDate = expiryDate;
-      const updated = await existing.save();
-      return res.status(200).json({
-        success: true,
-        message: `Updated quantity for ${updated.ingredient}`,
-        item: updated,
+    const numericQty = Number(quantity);
+    if (!Number.isFinite(numericQty) || numericQty <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Quantity must be a positive number',
       });
     }
 
-    const newItem = await Pantry.create({
-      user: req.user._id,
-      ingredient: ingredient.trim(),
-      quantity: Number(quantity) || 1,
-      unit: unit || 'pieces',
-      category: category || 'Produce',
-      expiryDate: expiryDate || null,
-    });
+    if (expiryDate && !parseLocalDateKeyToDate(expiryDate)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid expiry date provided',
+      });
+    }
 
-    res.status(201).json({
+    if (addedDate && !parseLocalDateKeyToDate(addedDate)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid addition date provided',
+      });
+    }
+
+    const { batch, merged } = await addOrMergeBatch(req.user._id, req.body);
+    const formatted = computeBatchStatus(batch);
+
+    if (merged) {
+      return res.status(200).json({
+        success: true,
+        merged: true,
+        message: `Updated existing batch quantity for ${formatted.ingredient} (${formatted.quantity} ${formatted.unit}).`,
+        item: formatted,
+      });
+    }
+
+    return res.status(201).json({
       success: true,
-      message: 'Ingredient added to kitchen inventory',
-      item: newItem,
+      merged: false,
+      message: 'Ingredient batch added to your pantry successfully!',
+      item: formatted,
     });
   } catch (error) {
     next(error);
   }
 };
 
-// @desc    Update a pantry item
+// @desc    Update a single pantry batch independently
 // @route   PUT /api/pantry/:id
 // @access  Private
 const updatePantryItem = async (req, res, next) => {
@@ -127,76 +154,135 @@ const updatePantryItem = async (req, res, next) => {
     const item = await Pantry.findById(req.params.id);
 
     if (!item) {
-      return res.status(404).json({ success: false, message: 'Pantry item not found' });
+      return res.status(404).json({ success: false, message: 'Pantry batch not found' });
     }
 
     if (item.user.toString() !== req.user._id.toString()) {
-      return res.status(403).json({ success: false, message: 'Not authorized to update this item' });
+      return res.status(403).json({ success: false, message: 'Not authorized to update this batch' });
     }
 
-    const { ingredient, quantity, unit, category, expiryDate } = req.body;
+    const { ingredient, quantity, unit, category, expiryDate, storageType, isOpened } = req.body;
 
-    if (ingredient !== undefined) item.ingredient = ingredient.trim();
-    if (quantity !== undefined) item.quantity = Math.max(0, Number(quantity));
-    if (unit !== undefined) item.unit = unit;
+    if (ingredient !== undefined) {
+      const trimmedName = String(ingredient).trim();
+      if (!trimmedName) {
+        return res.status(400).json({
+          success: false,
+          message: 'Ingredient name is required',
+        });
+      }
+      item.ingredient = trimmedName;
+      item.normalizedIngredient = normalizePantryIngredientKey(trimmedName);
+    }
+
+    if (quantity !== undefined) {
+      const numericQty = Number(quantity);
+      if (!Number.isFinite(numericQty) || numericQty < 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'Quantity cannot be negative',
+        });
+      }
+      item.quantity = numericQty;
+      item.isDepleted = numericQty <= 0;
+    }
+
+    if (unit !== undefined) {
+      const trimmedUnit = String(unit).trim() || 'pieces';
+      item.unit = trimmedUnit;
+      item.unitNormalized = normalizeUnitKey(trimmedUnit);
+    }
+
     if (category !== undefined) item.category = category;
-    if (expiryDate !== undefined) item.expiryDate = expiryDate ? new Date(expiryDate) : null;
+    if (storageType !== undefined) item.storageType = storageType;
+    if (isOpened !== undefined) item.isOpened = Boolean(isOpened);
+
+    if (expiryDate !== undefined) {
+      if (!expiryDate) {
+        item.expiryDate = null;
+        item.expiryDateKey = null;
+      } else {
+        const parsed = parseLocalDateKeyToDate(expiryDate);
+        if (!parsed) {
+          return res.status(400).json({
+            success: false,
+            message: 'Invalid expiry date provided',
+          });
+        }
+        item.expiryDateKey = toLocalDateKey(expiryDate);
+        item.expiryDate = parsed;
+      }
+    }
+
+    if (!item.addedDate) {
+      item.addedDate = toLocalDateKey(item.createdAt || new Date());
+    }
 
     const updated = await item.save();
+    const formatted = computeBatchStatus(updated);
 
     res.status(200).json({
       success: true,
-      message: 'Pantry item updated',
-      item: updated,
+      message: 'Batch updated successfully!',
+      item: formatted,
     });
   } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: 'Another matching batch with the same date, expiry, and unit already exists.',
+      });
+    }
     next(error);
   }
 };
 
-// @desc    Adjust quantity (+1 or -1 or custom delta)
+// @desc    Adjust batch quantity (+1 or -1)
 // @route   PATCH /api/pantry/:id/adjust
 // @access  Private
 const adjustPantryQuantity = async (req, res, next) => {
   try {
-    const { delta } = req.body; // e.g. +1, -1
+    const { delta } = req.body;
     const item = await Pantry.findById(req.params.id);
 
     if (!item) {
-      return res.status(404).json({ success: false, message: 'Pantry item not found' });
+      return res.status(404).json({ success: false, message: 'Pantry batch not found' });
     }
 
     if (item.user.toString() !== req.user._id.toString()) {
       return res.status(403).json({ success: false, message: 'Not authorized' });
     }
 
-    const newQty = item.quantity + (Number(delta) || 0);
+    const newQty = Math.round((item.quantity + (Number(delta) || 0)) * 1000) / 1000;
 
     if (newQty <= 0) {
-      // Auto-remove or zero out
-      await Pantry.findByIdAndDelete(req.params.id);
+      item.quantity = 0;
+      item.isDepleted = true;
+      await item.save();
       return res.status(200).json({
         success: true,
-        message: 'Item quantity reached 0 and was removed from pantry',
+        message: `Batch depleted: all ${item.ingredient} in this batch has been consumed.`,
         deleted: true,
+        depleted: true,
         itemId: req.params.id,
       });
     }
 
     item.quantity = newQty;
+    item.isDepleted = false;
     const updated = await item.save();
 
     res.status(200).json({
       success: true,
-      message: 'Quantity adjusted',
-      item: updated,
+      message: 'Batch quantity updated successfully!',
+      item: computeBatchStatus(updated),
     });
   } catch (error) {
     next(error);
   }
 };
 
-// @desc    Delete a pantry item
+// @desc    Delete a single pantry batch
 // @route   DELETE /api/pantry/:id
 // @access  Private
 const deletePantryItem = async (req, res, next) => {
@@ -204,7 +290,7 @@ const deletePantryItem = async (req, res, next) => {
     const item = await Pantry.findById(req.params.id);
 
     if (!item) {
-      return res.status(404).json({ success: false, message: 'Pantry item not found' });
+      return res.status(404).json({ success: false, message: 'Pantry batch not found' });
     }
 
     if (item.user.toString() !== req.user._id.toString()) {
@@ -215,7 +301,7 @@ const deletePantryItem = async (req, res, next) => {
 
     res.status(200).json({
       success: true,
-      message: 'Item removed from pantry',
+      message: 'Batch removed from your pantry.',
       itemId: req.params.id,
     });
   } catch (error) {
@@ -223,28 +309,189 @@ const deletePantryItem = async (req, res, next) => {
   }
 };
 
-// @desc    Get expiring soon items (within 3 days)
-// @route   GET /api/pantry/expiring
+// @desc    Remove all pantry ingredients and batches for current user
+// @route   DELETE /api/pantry
 // @access  Private
-const getExpiringItems = async (req, res, next) => {
+const clearAllPantryItems = async (req, res, next) => {
   try {
-    const now = new Date();
-    const threeDaysFromNow = new Date();
-    threeDaysFromNow.setDate(now.getDate() + 3);
-
-    const items = await Pantry.find({
-      user: req.user._id,
-      expiryDate: { $lte: threeDaysFromNow, $ne: null },
-    }).sort({ expiryDate: 1 });
+    const result = await Pantry.deleteMany({ user: req.user._id });
 
     res.status(200).json({
       success: true,
-      count: items.length,
-      items,
+      deletedCount: result.deletedCount || 0,
+      message: 'All pantry ingredients have been removed successfully.',
     });
   } catch (error) {
     next(error);
   }
+};
+
+// @desc    Consume ingredient quantity (earliest expiry first)
+// @route   POST /api/pantry/consume
+// @access  Private
+const consumePantryIngredient = async (req, res, next) => {
+  try {
+    const result = await consumeIngredientFIFO(req.user._id, req.body);
+
+    const hasDepleted = result.depletedBatches.length > 0;
+    const message = hasDepleted
+      ? `Consumed ${result.consumedQuantity} ${result.unit} of ${result.ingredient}. ${result.depletedBatches.length} batch depleted.`
+      : `Consumed ${result.consumedQuantity} ${result.unit} of ${result.ingredient}.`;
+
+    res.status(200).json({
+      success: true,
+      message,
+      ...result,
+    });
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+      });
+    }
+    next(error);
+  }
+};
+
+// @desc    Consume matching recipe ingredients from pantry via FIFO
+// @route   POST /api/pantry/consume-recipe
+// @access  Private
+const consumeRecipeIngredients = async (req, res, next) => {
+  try {
+    const { ingredients } = req.body;
+    if (!Array.isArray(ingredients) || ingredients.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Recipe ingredients list is required',
+      });
+    }
+
+    await ensureLegacyBatchesMigrated(req.user._id);
+
+    const activeBatches = await Pantry.find({
+      user: req.user._id,
+      isDepleted: { $ne: true },
+      quantity: { $gt: 0 },
+    });
+
+    const consumed = [];
+    const depletedBatches = [];
+    const skipped = [];
+
+    for (const ing of ingredients) {
+      const matched = matchesIngredient(ing.name, activeBatches);
+      if (!matched) {
+        skipped.push({ name: ing.name, reason: 'Not in pantry' });
+        continue;
+      }
+
+      const recipeUnitKey = normalizeUnitKey(ing.unit || 'pieces');
+      const matchedUnitKey = normalizeUnitKey(matched.unit || 'pieces');
+
+      if (recipeUnitKey !== matchedUnitKey) {
+        skipped.push({
+          name: ing.name,
+          reason: `Unit mismatch (recipe: ${ing.unit}, pantry: ${matched.unit})`,
+        });
+        continue;
+      }
+
+      const matchingSameUnit = activeBatches.filter(
+        (b) =>
+          b.normalizedIngredient === matched.normalizedIngredient &&
+          b.unitNormalized === matchedUnitKey
+      );
+      const totalAvail = matchingSameUnit.reduce((s, b) => s + b.quantity, 0);
+      const consumeQty = Math.min(totalAvail, Number(ing.quantity) || 1);
+
+      if (consumeQty <= 0) {
+        skipped.push({ name: ing.name, reason: 'No stock remaining' });
+        continue;
+      }
+
+      const resFifo = await consumeIngredientFIFO(req.user._id, {
+        ingredient: matched.ingredient,
+        quantity: consumeQty,
+        unit: matched.unit,
+      });
+
+      consumed.push({
+        ingredient: resFifo.ingredient,
+        quantity: resFifo.consumedQuantity,
+        unit: resFifo.unit,
+      });
+      depletedBatches.push(...resFifo.depletedBatches);
+    }
+
+    res.status(200).json({
+      success: true,
+      message:
+        consumed.length > 0
+          ? `Updated pantry for ${consumed.length} ingredient${consumed.length > 1 ? 's' : ''}.`
+          : 'No matching-unit pantry ingredients could be deducted automatically.',
+      consumed,
+      depletedBatches,
+      skipped,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Get expiring soon & expired active batches (within 3 days)
+// @route   GET /api/pantry/expiring
+// @access  Private
+const getExpiringItems = async (req, res, next) => {
+  try {
+    await ensureLegacyBatchesMigrated(req.user._id);
+
+    const todayKey = toLocalDateKey(new Date());
+    const threeDaysKey = addDaysToDateKey(todayKey, 3);
+
+    const activeBatches = await Pantry.find({
+      user: req.user._id,
+      isDepleted: { $ne: true },
+      quantity: { $gt: 0 },
+      expiryDateKey: { $ne: null, $lte: threeDaysKey },
+    });
+
+    const formatted = sortBatchesFIFO(
+      activeBatches.map((doc) => computeBatchStatus(doc, todayKey))
+    );
+
+    res.status(200).json({
+      success: true,
+      count: formatted.length,
+      items: formatted,
+      batches: formatted,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Return expiry configuration & compute expiry preview
+// @route   GET /api/pantry/expiry-config
+// @access  Private
+const getExpiryConfig = async (req, res) => {
+  const { ingredient, category, storageType, isOpened, addedDate } = req.query;
+  const suggestion = ingredient || category
+    ? getSuggestedExpiryDateKey({
+        ingredient,
+        category,
+        storageType,
+        isOpened: isOpened === 'true',
+        addedDate,
+      })
+    : null;
+
+  res.status(200).json({
+    success: true,
+    categories: PANTRY_CATEGORIES,
+    categoryDefaults: CATEGORY_DEFAULT_DAYS,
+    suggestion,
+  });
 };
 
 module.exports = {
@@ -253,5 +500,9 @@ module.exports = {
   updatePantryItem,
   adjustPantryQuantity,
   deletePantryItem,
+  clearAllPantryItems,
+  consumePantryIngredient,
+  consumeRecipeIngredients,
   getExpiringItems,
+  getExpiryConfig,
 };

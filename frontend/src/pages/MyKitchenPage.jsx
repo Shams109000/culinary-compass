@@ -80,7 +80,7 @@ const MyKitchenPage = () => {
   return (
     <div className="space-y-6">
       {/* Insight Banner */}
-      <div className="bg-gradient-to-r from-culinary-50 via-emerald-50/50 to-white rounded-3xl p-6 border border-culinary-200/80 shadow-soft flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-gradient-to-r from-culinary-50 via-emerald-50/50 to-white rounded-3xl p-5 sm:p-6 border border-culinary-200/80 shadow-soft flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 mb-1">
             <Sparkles className="w-4 h-4 text-culinary-600" />
@@ -88,7 +88,7 @@ const MyKitchenPage = () => {
               Smart Recipe Discovery
             </span>
           </div>
-          <h2 className="text-xl font-extrabold text-navy-900">
+          <h2 className="text-lg sm:text-xl font-extrabold text-navy-900">
             {recipes.length} Recipes Matched from your Fridge
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
@@ -97,7 +97,7 @@ const MyKitchenPage = () => {
         </div>
 
         {readyToCookCount > 0 && (
-          <div className="bg-emerald-600 text-white px-4 py-2 rounded-2xl text-xs font-bold shadow-sm flex items-center gap-2 shrink-0">
+          <div className="bg-emerald-600 text-white px-4 py-2 rounded-2xl text-xs font-bold shadow-sm flex items-center gap-2 self-start sm:self-auto shrink-0">
             <CheckCircle2 className="w-4 h-4" />
             <span>{readyToCookCount} Ready to Cook (0 Missing)</span>
           </div>
@@ -112,7 +112,7 @@ const MyKitchenPage = () => {
             <button
               key={cat}
               onClick={() => setSelectedCategory(cat)}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition ${
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition ${
                 selectedCategory === cat
                   ? 'bg-navy-900 text-white shadow-soft'
                   : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
@@ -124,8 +124,8 @@ const MyKitchenPage = () => {
         </div>
 
         {/* Can Cook Now Toggle */}
-        <div className="flex items-center gap-3 shrink-0 self-end md:self-auto">
-          <label className="inline-flex items-center gap-2 cursor-pointer bg-white px-3.5 py-2 rounded-xl border border-slate-200 shadow-soft select-none text-xs font-semibold text-slate-700">
+        <div className="flex items-center gap-3 shrink-0 self-start sm:self-end md:self-auto">
+          <label className="inline-flex items-center gap-2 cursor-pointer bg-white px-3.5 py-2.5 rounded-xl border border-slate-200 shadow-soft select-none text-xs font-semibold text-slate-700">
             <input
               type="checkbox"
               checked={canCookNowOnly}

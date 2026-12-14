@@ -1,17 +1,19 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   Clock,
   Users,
   Heart,
+  ThumbsUp,
   Share2,
-  Check,
   Plus,
   Sparkles,
   AlertCircle,
   ChefHat,
-  Calendar,
+  Maximize2,
+  X,
+  Utensils,
 } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -19,20 +21,95 @@ import { useKitchen } from '../context/KitchenContext';
 import { useToast } from '../context/ToastContext';
 import LoadingState from '../components/common/LoadingState';
 import IngredientChip from '../components/recipe/IngredientChip';
+import { DEFAULT_RECIPE_IMAGE, resolveRecipeImage } from '../utils/recipeImages';
+
+/**
+ * Photo sized to sit beside the recipe details (4:3, same width as its column).
+ * Tapping it opens the complete, uncropped photo in a full-screen viewer.
+ */
+const RecipeImage = ({ src, alt }) => {
+  const [url, setUrl] = useState(resolveRecipeImage(src));
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    setUrl(resolveRecipeImage(src));
+  }, [src]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
+
+  // Switch to the fallback once; never loop if the fallback also fails.
+  const handleError = () => setUrl((cur) => (cur === DEFAULT_RECIPE_IMAGE ? cur : DEFAULT_RECIPE_IMAGE));
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label="View full photo"
+        className="relative block w-full aspect-[4/3] overflow-hidden rounded-2xl bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-culinary-500 focus-visible:ring-offset-2"
+      >
+        <img
+          src={url}
+          alt={alt}
+          onError={handleError}
+          decoding="async"
+          className="w-full h-full object-cover"
+        />
+        <span className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 text-[11px] font-semibold text-white bg-navy-950/70 px-2 py-1 rounded-lg">
+          <Maximize2 className="w-3 h-3" aria-hidden="true" />
+          Full photo
+        </span>
+      </button>
+
+      {open && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={alt}
+          onClick={() => setOpen(false)}
+          className="fixed inset-0 z-50 bg-navy-950/90 flex items-center justify-center p-4"
+        >
+          <img
+            src={url}
+            alt={alt}
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-full max-h-full object-contain rounded-xl"
+          />
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            aria-label="Close photo"
+            className="absolute top-4 right-4 p-2 rounded-full bg-white/15 hover:bg-white/25 text-white transition"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+      )}
+    </>
+  );
+};
 
 const RecipeDetailsPage = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const { isAuthenticated } = useAuth();
-  const { addMissingIngredients } = useKitchen();
+  const { addMissingIngredients, refreshKitchenStats } = useKitchen();
   const { showToast } = useToast();
 
   const [recipe, setRecipe] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [isFavorited, setIsFavorited] = useState(false);
+  const [isFavoriting, setIsFavoriting] = useState(false);
   const [isLiked, setIsLiked] = useState(false);
   const [likesCount, setLikesCount] = useState(0);
   const [isLiking, setIsLiking] = useState(false);
   const [isAddingAll, setIsAddingAll] = useState(false);
+  const [cookingRecipe, setCookingRecipe] = useState(false);
 
   useEffect(() => {
     const fetchRecipe = async () => {
@@ -40,6 +117,7 @@ const RecipeDetailsPage = () => {
         setLoading(true);
         const res = await api.get(`/recipes/${id}`);
         setRecipe(res.data.recipe);
+        setIsFavorited(Boolean(res.data.recipe.isFavorited));
         setIsLiked(res.data.recipe.isLiked || false);
         setLikesCount(res.data.recipe.likes?.length || 0);
       } catch (err) {
@@ -53,6 +131,31 @@ const RecipeDetailsPage = () => {
     fetchRecipe();
   }, [id, navigate, showToast]);
 
+  const handleToggleFavorite = async () => {
+    if (!isAuthenticated) {
+      showToast('Please sign in to save favourite recipes', 'info');
+      return;
+    }
+    if (isFavoriting) return;
+
+    try {
+      setIsFavoriting(true);
+      if (isFavorited) {
+        const res = await api.delete(`/recipes/${id}/favorite`);
+        setIsFavorited(false);
+        showToast(res.data?.message || 'Recipe removed from favourites.', 'info');
+      } else {
+        const res = await api.post(`/recipes/${id}/favorite`);
+        setIsFavorited(true);
+        showToast(res.data?.message || 'Recipe added to your favourites!', 'success');
+      }
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Failed to update favourite status.', 'error');
+    } finally {
+      setIsFavoriting(false);
+    }
+  };
+
   const handleToggleLike = async () => {
     if (!isAuthenticated) {
       showToast('Please sign in to like recipes', 'info');
@@ -63,16 +166,18 @@ const RecipeDetailsPage = () => {
     try {
       setIsLiking(true);
       if (isLiked) {
+        const res = await api.delete(`/recipes/${id}/like`);
         setIsLiked(false);
-        setLikesCount((prev) => Math.max(0, prev - 1));
-        await api.delete(`/recipes/${id}/like`);
+        setLikesCount(res.data.likesCount ?? Math.max(0, likesCount - 1));
+        showToast('Recipe like removed.', 'info');
       } else {
+        const res = await api.post(`/recipes/${id}/like`);
         setIsLiked(true);
-        setLikesCount((prev) => prev + 1);
-        await api.post(`/recipes/${id}/like`);
+        setLikesCount(res.data.likesCount ?? likesCount + 1);
+        showToast('Recipe liked!', 'success');
       }
     } catch (err) {
-      setIsLiked(!isLiked);
+      showToast(err.response?.data?.message || 'Failed to update like status.', 'error');
     } finally {
       setIsLiking(false);
     }
@@ -109,6 +214,28 @@ const RecipeDetailsPage = () => {
     }
   };
 
+  const handleCookFromPantry = async () => {
+    if (!recipe?.ingredients || recipe.ingredients.length === 0) return;
+
+    try {
+      setCookingRecipe(true);
+      const res = await api.post('/pantry/consume-recipe', {
+        ingredients: recipe.ingredients,
+      });
+      showToast(
+        res.data.message,
+        res.data.consumed?.length > 0 ? 'success' : 'info'
+      );
+      const refreshed = await api.get(`/recipes/${id}`);
+      setRecipe(refreshed.data.recipe);
+      refreshKitchenStats();
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Failed to deduct recipe ingredients.', 'error');
+    } finally {
+      setCookingRecipe(false);
+    }
+  };
+
   if (loading) {
     return <LoadingState fullScreen message="Loading recipe details..." />;
   }
@@ -137,109 +264,121 @@ const RecipeDetailsPage = () => {
           </button>
 
           <button
+            type="button"
             onClick={handleToggleLike}
             disabled={isLiking}
+            title={isLiked ? 'Unlike recipe' : 'Like recipe'}
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-bold transition shadow-soft ${
               isLiked
+                ? 'bg-culinary-50 border-culinary-200 text-culinary-700'
+                : 'bg-white border-slate-200 text-slate-600 hover:text-culinary-600'
+            }`}
+          >
+            <ThumbsUp className={`w-4 h-4 ${isLiked ? 'fill-current' : ''}`} />
+            <span>{likesCount}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleFavorite}
+            disabled={isFavoriting}
+            aria-label={isFavorited ? 'Remove from favourites' : 'Add to favourites'}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-bold transition shadow-soft ${
+              isFavorited
                 ? 'bg-rose-50 border-rose-200 text-rose-600'
                 : 'bg-white border-slate-200 text-slate-600 hover:text-rose-600'
             }`}
           >
-            <Heart className={`w-4 h-4 ${isLiked ? 'fill-rose-500 text-rose-500' : ''}`} />
-            <span>{likesCount}</span>
+            <Heart className={`w-4 h-4 ${isFavorited ? 'fill-rose-500 text-rose-500' : ''}`} />
+            <span>{isFavorited ? 'Favourited' : 'Favourite'}</span>
           </button>
         </div>
       </div>
 
       {/* Hero Presentation Card */}
       <div className="bg-white rounded-3xl border border-slate-200/90 shadow-soft-md overflow-hidden">
-        {/* Large Recipe Image */}
-        <div className="relative aspect-[21/9] sm:aspect-[2.5/1] overflow-hidden bg-slate-100">
-          <img
-            src={recipe.image}
-            alt={recipe.title}
-            className="w-full h-full object-cover"
-            onError={(e) => {
-              e.target.src =
-                'https://images.unsplash.com/photo-1498837167922-ddd27525d352?auto=format&fit=crop&w=800&q=80';
-            }}
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-navy-950/70 via-transparent to-transparent flex items-end p-6 sm:p-8">
+        {/* Hero: photo beside the key details, same card width as the content below */}
+        <div className="p-4 sm:p-6 lg:p-8 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 border-b border-slate-100">
+          <div className="lg:col-span-5">
+            <RecipeImage src={recipe.image} alt={recipe.title} />
+          </div>
+
+          <div className="lg:col-span-7 flex flex-col justify-center space-y-5">
             <div>
-              <span className="text-xs font-bold px-3 py-1 rounded-lg bg-culinary-500 text-white inline-block mb-2 shadow-sm">
-                {recipe.category}
-              </span>
-              <h1 className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight drop-shadow-md">
+              {recipe.category && (
+                <span className="text-xs font-bold px-3 py-1 rounded-lg bg-culinary-50 text-culinary-700 border border-culinary-200 inline-block mb-3">
+                  {recipe.category}
+                </span>
+              )}
+              <h1 className="text-2xl sm:text-4xl font-extrabold text-navy-950 tracking-tight">
                 {recipe.title}
               </h1>
             </div>
+
+            {recipe.description && (
+              <p className="text-base text-slate-700 leading-relaxed">{recipe.description}</p>
+            )}
+
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-4 pt-4 border-t border-slate-100 text-sm text-slate-600">
+              <div className="flex items-center gap-2">
+                <Clock className="w-5 h-5 text-culinary-600" />
+                <div>
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Cooking Time</span>
+                  <span className="font-bold text-navy-900">{recipe.cookingTime} Minutes</span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Users className="w-5 h-5 text-culinary-600" />
+                <div>
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Servings</span>
+                  <span className="font-bold text-navy-900">{recipe.servings} People</span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <ChefHat className="w-5 h-5 text-culinary-600" />
+                <div>
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Created By</span>
+                  <span className="font-bold text-navy-900">{recipe.user?.name || 'Community Chef'}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Fridge Matching Score Banner */}
+            {recipe.matchPercentage !== undefined && (
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="inline-flex items-center gap-2 self-start bg-slate-50 border border-slate-200 px-4 py-2 rounded-2xl">
+                  <Sparkles className="w-5 h-5 text-culinary-600" />
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-slate-400 block">Fridge Compatibility</span>
+                    <span className="text-xs font-extrabold text-culinary-700">
+                      {recipe.matchPercentage}% Match ({recipe.matchingCount}/{recipe.totalCount} items)
+                    </span>
+                  </div>
+                </div>
+
+                {isAuthenticated && recipe.matchingCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleCookFromPantry}
+                    disabled={cookingRecipe}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-culinary-600 hover:bg-culinary-700 text-white text-xs font-bold shadow-soft transition active:scale-95 disabled:opacity-60"
+                  >
+                    <Utensils className="w-3.5 h-3.5" />
+                    <span>{cookingRecipe ? 'Updating Pantry...' : 'Mark as Cooked (Use Pantry)'}</span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
-        </div>
-
-        {/* Recipe Meta Info Bar */}
-        <div className="p-6 sm:p-8 border-b border-slate-100 flex flex-wrap items-center justify-between gap-6 bg-slate-50/50">
-          <div className="flex items-center gap-6 text-sm text-slate-600">
-            <div className="flex items-center gap-2">
-              <Clock className="w-5 h-5 text-culinary-600" />
-              <div>
-                <span className="text-[10px] uppercase font-bold text-slate-400 block">
-                  Cooking Time
-                </span>
-                <span className="font-bold text-navy-900">{recipe.cookingTime} Minutes</span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Users className="w-5 h-5 text-culinary-600" />
-              <div>
-                <span className="text-[10px] uppercase font-bold text-slate-400 block">
-                  Servings
-                </span>
-                <span className="font-bold text-navy-900">{recipe.servings} People</span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <ChefHat className="w-5 h-5 text-culinary-600" />
-              <div>
-                <span className="text-[10px] uppercase font-bold text-slate-400 block">
-                  Created By
-                </span>
-                <span className="font-bold text-navy-900">
-                  {recipe.user?.name || 'Community Chef'}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Fridge Matching Score Banner */}
-          {recipe.matchPercentage !== undefined && (
-            <div className="flex items-center gap-2 bg-white border border-slate-200 px-4 py-2 rounded-2xl shadow-soft">
-              <Sparkles className="w-5 h-5 text-culinary-600" />
-              <div>
-                <span className="text-[10px] uppercase font-bold text-slate-400 block">
-                  Fridge Compatibility
-                </span>
-                <span className="text-xs font-extrabold text-culinary-700">
-                  {recipe.matchPercentage}% Match ({recipe.matchingCount}/{recipe.totalCount} items)
-                </span>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Description */}
-        <div className="p-6 sm:p-8 text-sm text-slate-600 leading-relaxed border-b border-slate-100">
-          <p className="text-base text-slate-700 font-medium leading-relaxed">
-            {recipe.description}
-          </p>
         </div>
 
         {/* Two-column layout: Ingredients & Instructions */}
-        <div className="p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8">
+        <div className="p-4 sm:p-6 lg:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8">
           {/* Left Column: Ingredients */}
           <div className="lg:col-span-5 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-lg font-bold text-navy-900 flex items-center gap-2">
                 <span>Ingredients</span>
                 <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">

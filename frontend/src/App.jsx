@@ -23,6 +23,7 @@ import MyKitchenPage from './pages/MyKitchenPage';
 import FridgePage from './pages/FridgePage';
 import ShoppingListPage from './pages/ShoppingListPage';
 import MyRecipesPage from './pages/MyRecipesPage';
+import FavouriteRecipesPage from './pages/FavouriteRecipesPage';
 import CreateRecipePage from './pages/CreateRecipePage';
 import EditRecipePage from './pages/EditRecipePage';
 import ProfilePage from './pages/ProfilePage';
@@ -75,6 +76,14 @@ function App() {
           element={
             <ProtectedRoute>
               <MyRecipesPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="favourites"
+          element={
+            <ProtectedRoute>
+              <FavouriteRecipesPage />
             </ProtectedRoute>
           }
         />

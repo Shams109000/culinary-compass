@@ -2,6 +2,7 @@ const User = require('../models/User');
 const Recipe = require('../models/Recipe');
 const Pantry = require('../models/Pantry');
 const ShoppingList = require('../models/ShoppingList');
+const { deleteLocalRecipeImage } = require('../utils/fileCleanup');
 
 // @desc    Get dashboard statistics for admin
 // @route   GET /api/admin/stats
@@ -11,7 +12,7 @@ const getAdminStats = async (req, res, next) => {
     const [totalUsers, totalRecipes, totalPantryItems, totalShoppingItems] = await Promise.all([
       User.countDocuments(),
       Recipe.countDocuments(),
-      Pantry.countDocuments(),
+      Pantry.countDocuments({ isDepleted: { $ne: true }, quantity: { $gt: 0 } }),
       ShoppingList.countDocuments(),
     ]);
 
@@ -46,7 +47,7 @@ const getAdminStats = async (req, res, next) => {
 // @access  Private/Admin
 const getAdminUsers = async (req, res, next) => {
   try {
-    const users = await User.find().select('-password').sort({ createdAt: -1 });
+    const users = await User.find().select('-password -favorites').sort({ createdAt: -1 });
 
     res.status(200).json({
       success: true,
@@ -88,7 +89,10 @@ const deleteAdminRecipe = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Recipe not found' });
     }
 
+    const oldImage = recipe.image;
     await recipe.deleteOne();
+    await User.updateMany({ favorites: recipe._id }, { $pull: { favorites: recipe._id } });
+    await deleteLocalRecipeImage(oldImage);
 
     res.status(200).json({
       success: true,

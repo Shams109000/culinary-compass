@@ -3,6 +3,11 @@
 @tailwind utilities;
 
 @layer base {
+  html,
+  body {
+    overflow-x: clip;
+  }
+
   body {
     @apply bg-[#F8FAFC] text-slate-800;
   }
@@ -33,4 +38,53 @@
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border: 1px solid rgba(226, 232, 240, 0.8);
+}
+
+/* React Toastify Culinary Compass theme & mobile responsiveness */
+.Toastify__toast-container--top-right {
+  top: 1rem;
+  right: 1rem;
+  z-index: 9999;
+}
+
+.Toastify__toast {
+  border-radius: 0.875rem;
+  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+  font-size: 0.875rem;
+  font-weight: 500;
+  box-shadow: 0 10px 25px -5px rgba(11, 19, 43, 0.14);
+}
+
+.Toastify__toast--success {
+  background: #059669;
+  color: #ffffff;
+}
+
+.Toastify__toast--error {
+  background: #e11d48;
+  color: #ffffff;
+}
+
+.Toastify__toast--warning {
+  background: #d97706;
+  color: #ffffff;
+}
+
+.Toastify__toast--info {
+  background: #0284c7;
+  color: #ffffff;
+}
+
+@media (max-width: 639px) {
+  .Toastify__toast-container--top-right {
+    top: 0.75rem;
+    right: 0.75rem;
+    left: 0.75rem;
+    width: auto;
+    padding: 0;
+  }
+
+  .Toastify__toast {
+    margin-bottom: 0.5rem;
+  }
 }

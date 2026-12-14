@@ -20,16 +20,16 @@ const seedUsers = [
 ];
 
 const seedPantryItems = [
-  { ingredient: 'Egg', quantity: 6, unit: 'pieces', category: 'Dairy & Eggs', expiryDays: 14 },
-  { ingredient: 'Tomato', quantity: 4, unit: 'pieces', category: 'Produce', expiryDays: 5 },
-  { ingredient: 'Onion', quantity: 3, unit: 'pieces', category: 'Produce', expiryDays: 10 },
-  { ingredient: 'Garlic', quantity: 1, unit: 'bulb', category: 'Produce', expiryDays: 20 },
-  { ingredient: 'Olive Oil', quantity: 500, unit: 'ml', category: 'Pantry & Grains', expiryDays: 180 },
-  { ingredient: 'Cheddar Cheese', quantity: 200, unit: 'grams', category: 'Dairy & Eggs', expiryDays: 8 },
-  { ingredient: 'Pasta', quantity: 400, unit: 'grams', category: 'Pantry & Grains', expiryDays: 365 },
-  { ingredient: 'Bell Pepper', quantity: 2, unit: 'pieces', category: 'Produce', expiryDays: 4 },
-  { ingredient: 'Butter', quantity: 100, unit: 'grams', category: 'Dairy & Eggs', expiryDays: 2 }, // Expiring soon!
-  { ingredient: 'Milk', quantity: 250, unit: 'ml', category: 'Dairy & Eggs', expiryDays: 1 }, // Expiring very soon!
+  { ingredient: 'Egg', quantity: 6, unit: 'pieces', category: 'Eggs', expiryDays: 14 },
+  { ingredient: 'Tomato', quantity: 4, unit: 'pieces', category: 'Vegetables', expiryDays: 5 },
+  { ingredient: 'Onion', quantity: 3, unit: 'pieces', category: 'Vegetables', expiryDays: 10 },
+  { ingredient: 'Garlic', quantity: 1, unit: 'bulb', category: 'Vegetables', expiryDays: 20 },
+  { ingredient: 'Olive Oil', quantity: 500, unit: 'ml', category: 'Canned & Packaged Food', expiryDays: 180 },
+  { ingredient: 'Cheddar Cheese', quantity: 200, unit: 'grams', category: 'Dairy Products', expiryDays: 8 },
+  { ingredient: 'Pasta', quantity: 400, unit: 'grams', category: 'Grains & Cereals', expiryDays: 365 },
+  { ingredient: 'Bell Pepper', quantity: 2, unit: 'pieces', category: 'Vegetables', expiryDays: 4 },
+  { ingredient: 'Butter', quantity: 100, unit: 'grams', category: 'Dairy Products', expiryDays: 2 }, // Expiring soon!
+  { ingredient: 'Milk', quantity: 250, unit: 'ml', category: 'Dairy Products', expiryDays: 1 }, // Expiring very soon!
   { ingredient: 'Salt', quantity: 500, unit: 'grams', category: 'Spices & Seasonings', expiryDays: 730 },
   { ingredient: 'Black Pepper', quantity: 50, unit: 'grams', category: 'Spices & Seasonings', expiryDays: 365 },
 ];
