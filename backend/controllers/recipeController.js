@@ -2,7 +2,16 @@ const mongoose = require('mongoose');
 const Recipe = require('../models/Recipe');
 const Pantry = require('../models/Pantry');
 const User = require('../models/User');
-const { evaluateRecipeAgainstPantry } = require('../services/matchingService');
+const {
+  evaluateRecipeAgainstPantry,
+  normalizeIngredient,
+} = require('../services/matchingService');
+const {
+  MAX_SEARCH_LENGTH,
+  MAX_INGREDIENT_LENGTH,
+  escapeRegex,
+  buildSafeRegexQuery,
+} = require('../utils/regexHelpers');
 const {
   isValidRecipeImageValue,
   normalizeRecipeImage,
@@ -44,57 +53,142 @@ const uploadRecipeImageHandler = (req, res) => {
   });
 };
 
-// @desc    Get all public recipes with search, filter, sort & pagination
+// @desc    Get all public recipes with search, ingredient filter, category, sort & pagination
 // @route   GET /api/recipes
 // @access  Public
 const getRecipes = async (req, res, next) => {
   try {
-    const { search, category, sort, page = 1, limit = 12 } = req.query;
+    const { search, category, sort, ingredients, page = 1, limit = 12 } = req.query;
+
+    const parsedPage = Math.max(1, Number.parseInt(page, 10) || 1);
+    const parsedLimit = Math.min(100, Math.max(1, Number.parseInt(limit, 10) || 12));
+    const skip = (parsedPage - 1) * parsedLimit;
 
     const query = { status: 'public' };
+    const andConditions = [];
 
     if (category && category !== 'All') {
       query.category = category;
     }
 
-    if (search && search.trim()) {
-      const term = search.trim();
-      query.$or = [
-        { title: { $regex: term, $options: 'i' } },
-        { description: { $regex: term, $options: 'i' } },
-        { 'ingredients.name': { $regex: term, $options: 'i' } },
-      ];
+    if (search && typeof search === 'string' && search.trim()) {
+      if (search.trim().length > MAX_SEARCH_LENGTH) {
+        return res.status(400).json({
+          success: false,
+          message: `Search query must be ${MAX_SEARCH_LENGTH} characters or less`,
+        });
+      }
+      const safeSearchRegex = buildSafeRegexQuery(search);
+      if (safeSearchRegex) {
+        andConditions.push({
+          $or: [
+            { title: safeSearchRegex },
+            { description: safeSearchRegex },
+            { 'ingredients.name': safeSearchRegex },
+          ],
+        });
+      }
     }
 
-    let sortOptions = { createdAt: -1 };
-    if (sort === 'popular') {
-      sortOptions = { likes: -1 };
-    } else if (sort === 'cookingTimeAsc') {
-      sortOptions = { cookingTime: 1 };
-    } else if (sort === 'cookingTimeDesc') {
-      sortOptions = { cookingTime: -1 };
-    } else if (sort === 'title') {
-      sortOptions = { title: 1 };
+    if (ingredients && typeof ingredients === 'string' && ingredients.trim()) {
+      if (ingredients.trim().length > MAX_SEARCH_LENGTH * 2) {
+        return res.status(400).json({
+          success: false,
+          message: 'Ingredients filter exceeds maximum allowed length',
+        });
+      }
+
+      const rawTerms = ingredients
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean)
+        .slice(0, 25);
+
+      const ingredientOrClauses = [];
+      for (const term of rawTerms) {
+        const bounded = term.slice(0, MAX_INGREDIENT_LENGTH);
+        const normalized = normalizeIngredient(bounded);
+        const candidatePatterns = Array.from(new Set([bounded, normalized].filter(Boolean)));
+
+        for (const candidate of candidatePatterns) {
+          ingredientOrClauses.push({
+            'ingredients.name': { $regex: escapeRegex(candidate), $options: 'i' },
+          });
+        }
+      }
+
+      if (ingredientOrClauses.length > 0) {
+        andConditions.push({ $or: ingredientOrClauses });
+      }
     }
 
-    const skip = (Number(page) - 1) * Number(limit);
+    if (andConditions.length > 0) {
+      query.$and = andConditions;
+    }
+
     const total = await Recipe.countDocuments(query);
-    const recipes = await Recipe.find(query)
-      .populate('user', 'name email')
-      .sort(sortOptions)
-      .skip(skip)
-      .limit(Number(limit));
+    let recipes;
+
+    if (sort === 'popular') {
+      recipes = await Recipe.aggregate([
+        { $match: query },
+        {
+          $addFields: {
+            likesCount: { $size: { $ifNull: ['$likes', []] } },
+          },
+        },
+        { $sort: { likesCount: -1, createdAt: -1 } },
+        { $skip: skip },
+        { $limit: parsedLimit },
+        {
+          $lookup: {
+            from: User.collection.name,
+            localField: 'user',
+            foreignField: '_id',
+            pipeline: [{ $project: { name: 1, email: 1 } }],
+            as: 'user',
+          },
+        },
+        {
+          $unwind: {
+            path: '$user',
+            preserveNullAndEmptyArrays: true,
+          },
+        },
+        { $project: { likesCount: 0 } },
+      ]);
+    } else {
+      let sortOptions = { createdAt: -1 };
+      if (sort === 'newest') {
+        sortOptions = { createdAt: -1 };
+      } else if (sort === 'rating') {
+        sortOptions = { rating: -1, createdAt: -1 };
+      } else if (sort === 'cookingTimeAsc') {
+        sortOptions = { cookingTime: 1, createdAt: -1 };
+      } else if (sort === 'cookingTimeDesc') {
+        sortOptions = { cookingTime: -1, createdAt: -1 };
+      } else if (sort === 'title') {
+        sortOptions = { title: 1 };
+      }
+
+      recipes = await Recipe.find(query)
+        .populate('user', 'name email')
+        .sort(sortOptions)
+        .skip(skip)
+        .limit(parsedLimit);
+    }
 
     const favoriteIdSet = await getUserFavoriteIdSet(req.user?._id);
-    const hydratedRecipes = recipes.map((recipe) =>
-      attachUserRecipeFlags(recipe.toObject(), req.user, favoriteIdSet)
-    );
+    const hydratedRecipes = recipes.map((recipe) => {
+      const recipeObj = typeof recipe.toObject === 'function' ? recipe.toObject() : recipe;
+      return attachUserRecipeFlags(recipeObj, req.user, favoriteIdSet);
+    });
 
     res.status(200).json({
       success: true,
       total,
-      page: Number(page),
-      pages: Math.ceil(total / Number(limit)),
+      page: parsedPage,
+      pages: Math.ceil(total / parsedLimit),
       recipes: hydratedRecipes,
     });
   } catch (error) {

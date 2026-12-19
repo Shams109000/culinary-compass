@@ -18,6 +18,7 @@ const {
   consumeIngredientFIFO,
 } = require('../services/pantryBatchService');
 const { matchesIngredient } = require('../services/matchingService');
+const { MAX_SEARCH_LENGTH, buildSafeRegexQuery } = require('../utils/regexHelpers');
 
 // Map legacy categories to new categories for seamless filtering
 const CATEGORY_FILTER_ALIASES = {
@@ -52,8 +53,16 @@ const getPantryItems = async (req, res, next) => {
     }
 
     if (search && search.trim()) {
-      const escaped = search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      query.ingredient = { $regex: escaped, $options: 'i' };
+      if (search.trim().length > MAX_SEARCH_LENGTH) {
+        return res.status(400).json({
+          success: false,
+          message: `Search query must be ${MAX_SEARCH_LENGTH} characters or less`,
+        });
+      }
+      const safeRegex = buildSafeRegexQuery(search);
+      if (safeRegex) {
+        query.ingredient = safeRegex;
+      }
     }
 
     let rawBatches = await Pantry.find(query);

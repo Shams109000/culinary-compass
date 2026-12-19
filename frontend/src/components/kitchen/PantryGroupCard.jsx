@@ -101,7 +101,20 @@ const PantryGroupCard = ({
         </div>
 
         {/* Group Actions */}
-        <div className="flex items-center justify-between sm:justify-end gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 shrink-0">
+        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 shrink-0">
+          {group.batches.length === 1 && onEditBatch && (
+            <button
+              type="button"
+              onClick={() => onEditBatch(group.batches[0])}
+              className="inline-flex items-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl bg-slate-50 hover:bg-culinary-50 text-slate-600 hover:text-culinary-700 border border-slate-200/80 hover:border-culinary-200 text-xs font-semibold transition active:scale-95"
+              title={`Edit ${group.ingredient}`}
+              aria-label={`Edit ${group.ingredient}`}
+            >
+              <Edit2 className="w-3.5 h-3.5" />
+              <span>Edit</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => onConsumeIngredient(group)}

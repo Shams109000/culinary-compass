@@ -13,12 +13,26 @@ const ALLOWED_MIME_TO_EXT = {
 };
 const ALLOWED_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 
-fs.mkdirSync(UPLOADS_RECIPES_DIR, { recursive: true });
+const ensureUploadsDir = () => {
+  try {
+    fs.mkdirSync(UPLOADS_RECIPES_DIR, { recursive: true });
+  } catch (err) {
+    if (err.code !== 'EEXIST') {
+      console.warn('Unable to initialize uploads directory:', err.message);
+    }
+  }
+};
+
+ensureUploadsDir();
 
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
-    fs.mkdirSync(UPLOADS_RECIPES_DIR, { recursive: true });
-    cb(null, UPLOADS_RECIPES_DIR);
+    try {
+      fs.mkdirSync(UPLOADS_RECIPES_DIR, { recursive: true });
+      cb(null, UPLOADS_RECIPES_DIR);
+    } catch (err) {
+      cb(err);
+    }
   },
   filename: (req, file, cb) => {
     const extFromMime = ALLOWED_MIME_TO_EXT[file.mimetype?.toLowerCase()];

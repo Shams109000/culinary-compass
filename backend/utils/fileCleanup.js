@@ -1,9 +1,13 @@
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 
 const DEFAULT_RECIPE_IMAGE = '/default-recipe.svg';
 const LOCAL_UPLOADS_PREFIX = '/uploads/recipes/';
-const UPLOADS_RECIPES_DIR = path.resolve(__dirname, '..', 'uploads', 'recipes');
+const BUNDLED_UPLOADS_RECIPES_DIR = path.resolve(__dirname, '..', 'uploads', 'recipes');
+const UPLOADS_RECIPES_DIR = process.env.VERCEL
+  ? path.join(os.tmpdir(), 'culinary-compass-uploads', 'recipes')
+  : BUNDLED_UPLOADS_RECIPES_DIR;
 
 /**
  * Validate whether a recipe image field value is safe and well-formed.
@@ -62,7 +66,7 @@ const deleteLocalRecipeImage = async (imageUrl) => {
     await fs.promises.unlink(targetPath);
     return true;
   } catch (err) {
-    if (err.code === 'ENOENT') return false;
+    if (err.code === 'ENOENT' || err.code === 'EROFS') return false;
     console.warn(`Unable to clean up uploaded recipe image (${filename}):`, err.message);
     return false;
   }
@@ -71,6 +75,7 @@ const deleteLocalRecipeImage = async (imageUrl) => {
 module.exports = {
   DEFAULT_RECIPE_IMAGE,
   LOCAL_UPLOADS_PREFIX,
+  BUNDLED_UPLOADS_RECIPES_DIR,
   UPLOADS_RECIPES_DIR,
   isValidRecipeImageValue,
   normalizeRecipeImage,

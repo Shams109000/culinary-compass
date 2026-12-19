@@ -48,11 +48,11 @@ const FEATURES = [
 
 /* ---------- Config: adjust these to match your backend ---------- */
 
-// TODO: GET with ?ingredients=tomato,onion&limit=12. Should return { recipes: [...] }
-// containing recipes that use ANY of those ingredients; ranking is done here.
-const SEARCH_ENDPOINT = '/recipe';
-// TODO: POST body sent as { items: ['parmesan', ...] } (signed-in users only)
-const SHOPPING_ENDPOINT = '/shopping-list';
+// GET with ?ingredients=tomato,onion&limit=12. Returns { recipes: [...] }
+// containing public recipes that use ANY of those ingredients; ranking is done here.
+const SEARCH_ENDPOINT = '/recipes';
+// POST body sent as { items: [{ name, quantity, unit }, ...] } (signed-in users only)
+const SHOPPING_ENDPOINT = '/shopping-list/batch';
 const recipePath = (id) => `/recipe/${id}`;
 
 // Only used if the featured recipes can't supply ingredient chips.
@@ -227,6 +227,7 @@ const RecipeFinder = ({ featured, ready, isAuthenticated, firstName }) => {
 
   const [have, setHave] = useState(() => new Set());
   const [result, setResult] = useState({ status: 'idle', items: [] });
+  const [searchAttempt, setSearchAttempt] = useState(0);
   const [added, setAdded] = useState({}); // recipe id -> 'adding' | 'added' | 'error'
   const seeded = useRef(false);
 
@@ -263,14 +264,13 @@ const RecipeFinder = ({ featured, ready, isAuthenticated, firstName }) => {
           signal: controller.signal,
         })
         .then((res) => {
-          let items = rankMatches(res.data.recipes || [], have);
-          if (!items.length) items = rankMatches(featured, have);
+          const items = rankMatches(res.data.recipes || [], have);
           setResult({ status: 'ready', items });
         })
         .catch((err) => {
           if (controller.signal.aborted || err?.code === 'ERR_CANCELED') return;
-          // Search failed: still show matches from the recipes we already loaded.
-          setResult({ status: 'ready', items: rankMatches(featured, have) });
+          // Do not fall back to previously loaded recipes when search fails
+          setResult({ status: 'error', items: [] });
         });
     }, 350);
 
@@ -280,12 +280,14 @@ const RecipeFinder = ({ featured, ready, isAuthenticated, firstName }) => {
     };
     // `haveKey` is the stable identity of the selection.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [haveKey, featured]);
+  }, [haveKey, searchAttempt]);
 
   const addMissing = async (m) => {
     setAdded((a) => ({ ...a, [m.id]: 'adding' }));
     try {
-      await api.post(SHOPPING_ENDPOINT, { items: m.missing });
+      await api.post(SHOPPING_ENDPOINT, {
+        items: m.missing.map((name) => ({ name, quantity: 1, unit: 'pieces' })),
+      });
       setAdded((a) => ({ ...a, [m.id]: 'added' }));
     } catch {
       setAdded((a) => ({ ...a, [m.id]: 'error' }));
@@ -351,6 +353,21 @@ const RecipeFinder = ({ featured, ready, isAuthenticated, firstName }) => {
             <Link to="/explore" className={ghostBtn}>
               Browse all recipes
             </Link>
+          </div>
+        )}
+
+        {status === 'error' && (
+          <div className="rounded-2xl border border-rose-200 bg-rose-50/70 p-5 text-center space-y-3">
+            <p className="text-sm text-rose-700 font-medium">
+              We couldn&apos;t search recipes right now. Please check your connection and try again.
+            </p>
+            <button
+              type="button"
+              onClick={() => setSearchAttempt((n) => n + 1)}
+              className={ghostBtn}
+            >
+              Retry search
+            </button>
           </div>
         )}
 

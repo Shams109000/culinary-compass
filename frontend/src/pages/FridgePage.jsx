@@ -318,6 +318,11 @@ const FridgePage = () => {
       ? [editingItem.category, ...PANTRY_CATEGORIES]
       : PANTRY_CATEGORIES;
 
+  const unitSelectOptions =
+    editingItem && editingItem.unit && !COMMON_UNITS.includes(editingItem.unit)
+      ? [editingItem.unit, ...COMMON_UNITS]
+      : COMMON_UNITS;
+
   return (
     <div className="space-y-6">
       {/* Top action row */}
@@ -507,7 +512,7 @@ const FridgePage = () => {
                 onChange={(e) => setFormData({ ...formData, unit: e.target.value })}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-culinary-500/20 focus:border-culinary-500 transition"
               >
-                {COMMON_UNITS.map((u) => (
+                {unitSelectOptions.map((u) => (
                   <option key={u} value={u}>
                     {u}
                   </option>

@@ -1,11 +1,32 @@
 const ShoppingList = require('../models/ShoppingList');
+const {
+  MAX_SEARCH_LENGTH,
+  MAX_INGREDIENT_LENGTH,
+  buildSafeRegexQuery,
+} = require('../utils/regexHelpers');
 
 // @desc    Get shopping list items for user
 // @route   GET /api/shopping-list
 // @access  Private
 const getShoppingList = async (req, res, next) => {
   try {
-    const items = await ShoppingList.find({ user: req.user._id }).sort({
+    const query = { user: req.user._id };
+    const { search } = req.query;
+
+    if (search && typeof search === 'string' && search.trim()) {
+      if (search.trim().length > MAX_SEARCH_LENGTH) {
+        return res.status(400).json({
+          success: false,
+          message: `Search query must be ${MAX_SEARCH_LENGTH} characters or less`,
+        });
+      }
+      const safeRegex = buildSafeRegexQuery(search);
+      if (safeRegex) {
+        query.ingredient = safeRegex;
+      }
+    }
+
+    const items = await ShoppingList.find(query).sort({
       completed: 1,
       createdAt: -1,
     });
@@ -27,17 +48,29 @@ const addShoppingItem = async (req, res, next) => {
   try {
     const { ingredient, quantity, unit } = req.body;
 
-    if (!ingredient || !ingredient.trim()) {
+    if (!ingredient || typeof ingredient !== 'string' || !ingredient.trim()) {
       return res.status(400).json({
         success: false,
         message: 'Ingredient name is required',
       });
     }
 
-    // Check if ingredient already exists in pending list
+    const trimmedIngredient = ingredient.trim();
+    if (trimmedIngredient.length > MAX_INGREDIENT_LENGTH) {
+      return res.status(400).json({
+        success: false,
+        message: `Ingredient name must be ${MAX_INGREDIENT_LENGTH} characters or less`,
+      });
+    }
+
+    // Check if ingredient already exists in pending list (with escaped literal regex)
+    const exactIngredientRegex = buildSafeRegexQuery(trimmedIngredient, {
+      exact: true,
+      maxLength: MAX_INGREDIENT_LENGTH,
+    });
     const existing = await ShoppingList.findOne({
       user: req.user._id,
-      ingredient: { $regex: `^${ingredient.trim()}$`, $options: 'i' },
+      ingredient: exactIngredientRegex,
       completed: false,
     });
 
@@ -54,7 +87,7 @@ const addShoppingItem = async (req, res, next) => {
 
     const item = await ShoppingList.create({
       user: req.user._id,
-      ingredient: ingredient.trim(),
+      ingredient: trimmedIngredient,
       quantity: Number(quantity) || 1,
       unit: unit || 'pieces',
       completed: false,
@@ -87,16 +120,20 @@ const batchAddShoppingItems = async (req, res, next) => {
     const addedOrUpdated = [];
 
     for (const rawItem of items) {
-      const name = (rawItem.name || rawItem.ingredient || '').trim();
+      const name = String(rawItem.name || rawItem.ingredient || '').trim().slice(0, MAX_INGREDIENT_LENGTH);
       if (!name) continue;
 
       const qty = Number(rawItem.quantity) || 1;
       const unit = rawItem.unit || 'pieces';
 
-      // Check for existing uncompleted item
+      // Check for existing uncompleted item using escaped literal regex
+      const exactIngredientRegex = buildSafeRegexQuery(name, {
+        exact: true,
+        maxLength: MAX_INGREDIENT_LENGTH,
+      });
       const existing = await ShoppingList.findOne({
         user: req.user._id,
-        ingredient: { $regex: `^${name}$`, $options: 'i' },
+        ingredient: exactIngredientRegex,
         completed: false,
       });
 
