@@ -16,7 +16,7 @@ const LoginPage = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const from = location.state?.from?.pathname || '/my-kitchen';
+  const redirectFrom = location.state?.from?.pathname;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -31,9 +31,11 @@ const LoginPage = () => {
 
     try {
       setLoading(true);
-      await login(email.trim(), password);
+      const loggedInUser = await login(email.trim(), password);
+      const destination =
+        redirectFrom || (loggedInUser?.role === 'admin' ? '/admin' : '/my-kitchen');
       showToast('Welcome back! Login successful.', 'success');
-      navigate(from, { replace: true });
+      navigate(destination, { replace: true });
     } catch (err) {
       let msg = 'Invalid email or password.';
       if (!err.response) {
