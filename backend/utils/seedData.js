@@ -1,24 +1,57 @@
-const seedUsers = [
-  {
-    name: 'Shams Admin',
-    email: 'shamsalam0341@gmail.com',
-    password: 'admin123', // Will be hashed by User pre-save hook
-    role: 'admin',
-    isEmailVerified: true,
-  },
-  {
-    name: 'Chef Shams',
-    email: 'user@culinarycompass.com',
-    password: 'password123', // Will be hashed by User pre-save hook
-    role: 'user',
-  },
-  {
-    name: 'Elena Rostova',
-    email: 'elena@culinarycompass.com',
-    password: 'password123',
-    role: 'user',
-  },
-];
+const getSeedUsers = () => {
+  const isProduction = process.env.NODE_ENV === 'production';
+  const envAdminEmail = String(process.env.SEED_ADMIN_EMAIL || '').trim().toLowerCase();
+  const envAdminPassword = String(process.env.SEED_ADMIN_PASSWORD || '').trim();
+
+  const users = [];
+
+  if (isProduction) {
+    if (!envAdminEmail || !envAdminPassword) {
+      console.warn(
+        '[Seed] Warning: NODE_ENV is "production" and SEED_ADMIN_EMAIL or SEED_ADMIN_PASSWORD is missing. Skipping admin user creation.'
+      );
+      return users;
+    }
+
+    users.push({
+      name: 'Administrator',
+      email: envAdminEmail,
+      password: envAdminPassword, // Hashed by User pre-save hook
+      role: 'admin',
+      isEmailVerified: true,
+    });
+    return users;
+  }
+
+  // Development mode: prefer env vars if set, otherwise use dev-only fallbacks
+  users.push(
+    {
+      name: 'Admin Chef',
+      email: envAdminEmail || 'admin@culinarycompass.com',
+      password: envAdminPassword || 'admin123', // Hashed by User pre-save hook
+      role: 'admin',
+      isEmailVerified: true,
+    },
+    {
+      name: 'Chef Demo',
+      email: 'user@culinarycompass.com',
+      password: 'password123', // Hashed by User pre-save hook
+      role: 'user',
+      isEmailVerified: true,
+    },
+    {
+      name: 'Elena Rostova',
+      email: 'elena@culinarycompass.com',
+      password: 'password123', // Hashed by User pre-save hook
+      role: 'user',
+      isEmailVerified: true,
+    }
+  );
+
+  return users;
+};
+
+const seedUsers = getSeedUsers();
 
 const seedPantryItems = [
   { ingredient: 'Egg', quantity: 6, unit: 'pieces', category: 'Eggs', expiryDays: 14 },
@@ -325,6 +358,7 @@ const seedRecipes = [
 
 module.exports = {
   seedUsers,
+  getSeedUsers,
   seedPantryItems,
   seedShoppingItems,
   seedRecipes,

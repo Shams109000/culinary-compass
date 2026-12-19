@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { deleteCloudinaryImage } = require('../config/cloudinary');
 
 const DEFAULT_RECIPE_IMAGE = '/default-recipe.svg';
 const LOCAL_UPLOADS_PREFIX = '/uploads/recipes/';
@@ -46,13 +47,17 @@ const normalizeRecipeImage = (value) => {
 };
 
 /**
- * Delete a locally uploaded recipe image file from disk when it is replaced or
- * its recipe is deleted. Ignores remote URLs, fallback assets, and missing files.
+ * Delete a locally uploaded recipe image file from disk (or a Cloudinary image in our
+ * recipe folder) when replaced or when its recipe is deleted. Best-effort: never throws.
  */
 const deleteLocalRecipeImage = async (imageUrl) => {
   if (typeof imageUrl !== 'string') return false;
   const trimmed = imageUrl.trim();
-  if (!trimmed.startsWith(LOCAL_UPLOADS_PREFIX)) return false;
+  if (!trimmed) return false;
+
+  if (!trimmed.startsWith(LOCAL_UPLOADS_PREFIX)) {
+    return await deleteCloudinaryImage(trimmed);
+  }
 
   const filename = path.basename(trimmed.slice(LOCAL_UPLOADS_PREFIX.length));
   if (!filename || filename === '.' || filename === '..') return false;

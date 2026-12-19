@@ -14,10 +14,12 @@ const {
   likeRecipe,
   unlikeRecipe,
   uploadRecipeImageHandler,
+  getRecipeUploadSignature,
 } = require('../controllers/recipeController');
 const { protect, optionalAuth } = require('../middleware/authMiddleware');
 const { uploadRecipeImage } = require('../middleware/uploadMiddleware');
 
+router.get('/upload-signature', protect, getRecipeUploadSignature);
 router.post('/upload-image', protect, uploadRecipeImage, uploadRecipeImageHandler);
 
 router.route('/')

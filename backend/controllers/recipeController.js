@@ -17,6 +17,10 @@ const {
   normalizeRecipeImage,
   deleteLocalRecipeImage,
 } = require('../utils/fileCleanup');
+const {
+  isCloudinaryConfigured,
+  getUploadSignature,
+} = require('../config/cloudinary');
 
 const getUserFavoriteIdSet = async (userId) => {
   if (!userId) return new Set();
@@ -35,7 +39,30 @@ const attachUserRecipeFlags = (recipeObj, user, favoriteIdSet) => {
   };
 };
 
-// @desc    Upload a recipe image file
+// @desc    Generate signed parameters for direct browser-to-Cloudinary recipe image upload
+// @route   GET /api/recipes/upload-signature
+// @access  Private
+const getRecipeUploadSignature = (req, res, next) => {
+  try {
+    if (!isCloudinaryConfigured()) {
+      return res.status(503).json({
+        success: false,
+        code: 'CLOUDINARY_NOT_CONFIGURED',
+        message: 'Cloudinary upload is not configured on the server.',
+      });
+    }
+
+    const signaturePayload = getUploadSignature();
+    return res.status(200).json({
+      success: true,
+      ...signaturePayload,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Upload a recipe image file (local development fallback)
 // @route   POST /api/recipes/upload-image
 // @access  Private
 const uploadRecipeImageHandler = (req, res) => {
@@ -720,4 +747,5 @@ module.exports = {
   likeRecipe,
   unlikeRecipe,
   uploadRecipeImageHandler,
+  getRecipeUploadSignature,
 };

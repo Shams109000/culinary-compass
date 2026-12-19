@@ -3,6 +3,63 @@ export const MAX_RECIPE_IMAGE_BYTES = 5 * 1024 * 1024; // 5MB
 export const ACCEPTED_RECIPE_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
 export const ACCEPTED_RECIPE_IMAGE_EXTENSIONS = /\.(jpe?g|png|webp)$/i;
 
+const CLOUDINARY_RECIPE_FOLDER = 'culinary-compass/recipes';
+
+/**
+ * Checks whether a URL is hosted by Cloudinary inside our Culinary Compass recipe folder.
+ */
+const isOurCloudinaryUrl = (value) => {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.hostname.toLowerCase() !== 'res.cloudinary.com') return false;
+    return (
+      parsed.pathname.includes('/image/upload/') &&
+      parsed.pathname.includes(`/${CLOUDINARY_RECIPE_FOLDER}/`)
+    );
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Returns true when an image value was created via our upload flow
+ * (either a legacy local /uploads/... path or a Cloudinary URL in our recipe folder).
+ */
+export const isHostedUpload = (value) => {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  return trimmed.startsWith('/uploads/') || isOurCloudinaryUrl(trimmed);
+};
+
+/**
+ * Inserts Cloudinary on-the-fly optimization parameters (f_auto,q_auto,w_<width>)
+ * ONLY for our Cloudinary recipe URLs. Returns every other URL unchanged.
+ */
+export const cloudinaryOptimized = (url, width = 600) => {
+  if (!isOurCloudinaryUrl(url)) {
+    return url;
+  }
+
+  const safeWidth = Number.isFinite(Number(width)) && Number(width) > 0 ? Math.round(Number(width)) : 600;
+  const uploadMarker = '/image/upload/';
+  const idx = url.indexOf(uploadMarker);
+  if (idx === -1) return url;
+
+  const prefix = url.slice(0, idx + uploadMarker.length);
+  const rest = url.slice(idx + uploadMarker.length);
+  const transform = `f_auto,q_auto,w_${safeWidth}/`;
+
+  if (rest.startsWith('f_auto,')) {
+    return url;
+  }
+
+  return `${prefix}${transform}${rest}`;
+};
+
 /**
  * Validate whether a string is a properly formatted http or https URL.
  */

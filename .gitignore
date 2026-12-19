@@ -3,6 +3,7 @@ node_modules/
 !.env.example
 backend/atlas-credentials.env
 /backend/.env
+backend/uploads/
 .DS_Store
 dist/
 dist-ssr/

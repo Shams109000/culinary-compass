@@ -21,18 +21,18 @@ import { useKitchen } from '../context/KitchenContext';
 import { useToast } from '../context/ToastContext';
 import LoadingState from '../components/common/LoadingState';
 import IngredientChip from '../components/recipe/IngredientChip';
-import { DEFAULT_RECIPE_IMAGE, resolveRecipeImage } from '../utils/recipeImages';
+import { DEFAULT_RECIPE_IMAGE, resolveRecipeImage, cloudinaryOptimized } from '../utils/recipeImages';
 
 /**
  * Photo sized to sit beside the recipe details (4:3, same width as its column).
  * Tapping it opens the complete, uncropped photo in a full-screen viewer.
  */
 const RecipeImage = ({ src, alt }) => {
-  const [url, setUrl] = useState(resolveRecipeImage(src));
+  const [url, setUrl] = useState(cloudinaryOptimized(resolveRecipeImage(src), 1200));
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
-    setUrl(resolveRecipeImage(src));
+    setUrl(cloudinaryOptimized(resolveRecipeImage(src), 1200));
   }, [src]);
 
   useEffect(() => {

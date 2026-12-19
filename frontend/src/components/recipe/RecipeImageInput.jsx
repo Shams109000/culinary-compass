@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import axios from 'axios';
 import { Upload, Link2, Trash2, Image as ImageIcon, CheckCircle2, AlertCircle, Loader2, RefreshCw } from 'lucide-react';
 import api from '../../services/api';
 import { useToast } from '../../context/ToastContext';
@@ -7,34 +8,40 @@ import {
   MAX_RECIPE_IMAGE_BYTES,
   ACCEPTED_RECIPE_IMAGE_TYPES,
   ACCEPTED_RECIPE_IMAGE_EXTENSIONS,
+  isHostedUpload,
   isValidHttpUrl,
   resolveRecipeImage,
   handleRecipeImageError,
 } from '../../utils/recipeImages';
 
 /**
- * Dual-mode recipe image selector supporting local file upload (JPG/JPEG/PNG/WebP),
- * pasted HTTP/HTTPS image URLs, live preview, removal, and fallback indication.
+ * Dual-mode recipe image selector supporting direct signed Cloudinary upload
+ * (with local-dev Multer fallback), pasted HTTP/HTTPS image URLs, live preview,
+ * removal, and fallback indication.
  */
 const RecipeImageInput = ({ value, onChange, onErrorStateChange }) => {
   const { showToast } = useToast();
   const fileInputRef = useRef(null);
 
-  const initialIsRemoteUrl = Boolean(value && /^https?:\/\//i.test(value.trim()));
-  const [activeTab, setActiveTab] = useState(initialIsRemoteUrl ? 'url' : 'upload');
-  const [urlInput, setUrlInput] = useState(initialIsRemoteUrl ? value : '');
+  const initialIsExternalUrl = Boolean(
+    value && /^https?:\/\//i.test(value.trim()) && !isHostedUpload(value)
+  );
+  const [activeTab, setActiveTab] = useState(initialIsExternalUrl ? 'url' : 'upload');
+  const [urlInput, setUrlInput] = useState(initialIsExternalUrl ? value : '');
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [imageLoadError, setImageLoadError] = useState(false);
 
   // Sync URL input when an existing recipe finishes loading in Edit mode
   useEffect(() => {
     const trimmed = (value || '').trim();
-    if (/^https?:\/\//i.test(trimmed)) {
+    if (/^https?:\/\//i.test(trimmed) && !isHostedUpload(trimmed)) {
       setUrlInput(trimmed);
       setActiveTab('url');
-    } else if (!trimmed || trimmed === DEFAULT_RECIPE_IMAGE) {
-      if (activeTab === 'upload') {
-        setUrlInput('');
+    } else if (!trimmed || trimmed === DEFAULT_RECIPE_IMAGE || isHostedUpload(trimmed)) {
+      setUrlInput('');
+      if (isHostedUpload(trimmed)) {
+        setActiveTab('upload');
       }
     }
     setImageLoadError(false);
@@ -54,8 +61,31 @@ const RecipeImageInput = ({ value, onChange, onErrorStateChange }) => {
 
   const trimmedValue = (value || '').trim();
   const isDefaultFallback = !trimmedValue || trimmedValue === DEFAULT_RECIPE_IMAGE;
-  const isLocalUpload = trimmedValue.startsWith('/uploads/');
+  const isUploadedImage = isHostedUpload(trimmedValue);
   const previewSrc = imageLoadError ? DEFAULT_RECIPE_IMAGE : resolveRecipeImage(trimmedValue);
+
+  const uploadViaLegacyFallback = async (file) => {
+    const formData = new FormData();
+    formData.append('image', file);
+
+    const res = await api.post('/recipes/upload-image', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress: (progressEvent) => {
+        if (progressEvent.total) {
+          setUploadProgress(Math.round((progressEvent.loaded * 100) / progressEvent.total));
+        }
+      },
+    });
+
+    const uploadedUrl = res.data?.imageUrl;
+    if (!uploadedUrl) {
+      throw new Error('Server did not return an image path.');
+    }
+    return {
+      url: uploadedUrl,
+      message: res.data?.message || 'Recipe image uploaded successfully!',
+    };
+  };
 
   const handleFileChange = async (event) => {
     const file = event.target.files?.[0];
@@ -76,28 +106,70 @@ const RecipeImageInput = ({ value, onChange, onErrorStateChange }) => {
       return;
     }
 
-    const formData = new FormData();
-    formData.append('image', file);
-
     try {
       setUploading(true);
-      const res = await api.post('/recipes/upload-image', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
-      const uploadedUrl = res.data?.imageUrl;
-      if (!uploadedUrl) {
-        throw new Error('Server did not return an image path.');
+      setUploadProgress(0);
+
+      let uploadedUrl = '';
+      let successMessage = 'Recipe image uploaded successfully!';
+
+      try {
+        const sigRes = await api.get('/recipes/upload-signature');
+        const { cloudName, apiKey, timestamp, folder, allowedFormats, signature } = sigRes.data || {};
+
+        const cloudFormData = new FormData();
+        cloudFormData.append('file', file);
+        cloudFormData.append('api_key', apiKey);
+        cloudFormData.append('timestamp', String(timestamp));
+        cloudFormData.append('folder', folder);
+        cloudFormData.append('allowed_formats', allowedFormats);
+        cloudFormData.append('signature', signature);
+
+        // Use plain axios (never our api instance) so JWT Authorization header is not sent to Cloudinary
+        const cloudRes = await axios.post(
+          `https://api.cloudinary.com/v1_1/${cloudName}/image/upload`,
+          cloudFormData,
+          {
+            onUploadProgress: (progressEvent) => {
+              if (progressEvent.total) {
+                setUploadProgress(Math.round((progressEvent.loaded * 100) / progressEvent.total));
+              }
+            },
+          }
+        );
+
+        uploadedUrl = cloudRes.data?.secure_url;
+        if (!uploadedUrl) {
+          throw new Error('Cloudinary did not return an image URL.');
+        }
+      } catch (sigOrUploadErr) {
+        if (
+          sigOrUploadErr.response?.status === 503 &&
+          sigOrUploadErr.response?.data?.code === 'CLOUDINARY_NOT_CONFIGURED'
+        ) {
+          const fallbackResult = await uploadViaLegacyFallback(file);
+          uploadedUrl = fallbackResult.url;
+          successMessage = fallbackResult.message;
+        } else {
+          throw sigOrUploadErr;
+        }
       }
 
       setUrlInput('');
+      setActiveTab('upload');
       setImageLoadError(false);
       onChange(uploadedUrl);
-      showToast(res.data?.message || 'Recipe image uploaded successfully!', 'success');
+      showToast(successMessage, 'success');
     } catch (err) {
       console.error('Recipe image upload failed:', err);
-      showToast(err.response?.data?.message || 'Failed to upload image. Please try again.', 'error');
+      const errMsg =
+        err.response?.data?.error?.message ||
+        err.response?.data?.message ||
+        'Failed to upload image. Please try again.';
+      showToast(errMsg, 'error');
     } finally {
       setUploading(false);
+      setUploadProgress(0);
     }
   };
 
@@ -108,8 +180,8 @@ const RecipeImageInput = ({ value, onChange, onErrorStateChange }) => {
 
     const nextTrimmed = nextUrl.trim();
     if (!nextTrimmed) {
-      // Only clear value if the current value wasn't a local upload
-      if (!isLocalUpload) {
+      // Only clear value if the current value wasn't a hosted upload
+      if (!isUploadedImage) {
         onChange('');
       }
       return;
@@ -201,9 +273,9 @@ const RecipeImageInput = ({ value, onChange, onErrorStateChange }) => {
                 {uploading ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Uploading...</span>
+                    <span>{uploadProgress > 0 ? `Uploading ${uploadProgress}%...` : 'Uploading...'}</span>
                   </>
-                ) : isLocalUpload ? (
+                ) : isUploadedImage ? (
                   <>
                     <RefreshCw className="w-4 h-4" />
                     <span>Replace Image</span>
@@ -283,7 +355,7 @@ const RecipeImageInput = ({ value, onChange, onErrorStateChange }) => {
             ) : (
               <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                <span>{isLocalUpload ? 'Uploaded recipe image active' : 'Image URL active'}</span>
+                <span>{isUploadedImage ? 'Uploaded recipe image active' : 'Image URL active'}</span>
               </div>
             )}
 

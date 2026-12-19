@@ -5,7 +5,7 @@ import api from '../services/api';
 import { useToast } from '../context/ToastContext';
 import LoadingState from '../components/common/LoadingState';
 import EmptyState from '../components/common/EmptyState';
-import { resolveRecipeImage, handleRecipeImageError } from '../utils/recipeImages';
+import { resolveRecipeImage, cloudinaryOptimized, handleRecipeImageError } from '../utils/recipeImages';
 
 const MyRecipesPage = () => {
   const { showToast } = useToast();
@@ -87,7 +87,7 @@ const MyRecipesPage = () => {
               <div>
                 <div className="relative aspect-[16/10] overflow-hidden bg-slate-100">
                   <img
-                    src={resolveRecipeImage(recipe.image)}
+                    src={cloudinaryOptimized(resolveRecipeImage(recipe.image), 600)}
                     alt={recipe.title}
                     className="w-full h-full object-cover"
                     loading="lazy"

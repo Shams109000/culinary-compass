@@ -187,6 +187,7 @@ const AdminDashboardPage = () => {
                         <img
                           src={resolveRecipeImage(r.image)}
                           alt=""
+                          loading="lazy"
                           className="w-9 h-9 rounded-lg object-cover bg-slate-100"
                           onError={handleRecipeImageError}
                         />

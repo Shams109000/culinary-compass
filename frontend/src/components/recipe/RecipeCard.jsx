@@ -7,7 +7,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useKitchen } from '../../context/KitchenContext';
 import { useToast } from '../../context/ToastContext';
 import Badge from '../common/Badge';
-import { resolveRecipeImage, handleRecipeImageError } from '../../utils/recipeImages';
+import { resolveRecipeImage, cloudinaryOptimized, handleRecipeImageError } from '../../utils/recipeImages';
 
 const RecipeCard = ({ recipe, showFridgeMatch = false, onFavoriteToggle }) => {
   const { isAuthenticated } = useAuth();
@@ -128,7 +128,7 @@ const RecipeCard = ({ recipe, showFridgeMatch = false, onFavoriteToggle }) => {
       {/* Recipe Image Thumbnail */}
       <div className="relative aspect-[16/10] overflow-hidden bg-slate-100">
         <img
-          src={resolveRecipeImage(recipe.image)}
+          src={cloudinaryOptimized(resolveRecipeImage(recipe.image), 600)}
           alt={recipe.title}
           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
           loading="lazy"
