@@ -1,3 +1,5 @@
+import { resolveApiOrigin } from '../services/api';
+
 export const DEFAULT_RECIPE_IMAGE = '/default-recipe.svg';
 export const MAX_RECIPE_IMAGE_BYTES = 5 * 1024 * 1024; // 5MB
 export const ACCEPTED_RECIPE_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
@@ -90,15 +92,8 @@ export const resolveRecipeImage = (src) => {
   }
 
   if (trimmed.startsWith('/uploads/')) {
-    const apiUrl = import.meta.env.VITE_API_URL;
-    if (apiUrl && /^https?:\/\//i.test(apiUrl)) {
-      try {
-        return `${new URL(apiUrl).origin}${trimmed}`;
-      } catch {
-        return trimmed;
-      }
-    }
-    return trimmed;
+    const apiOrigin = resolveApiOrigin();
+    return apiOrigin ? `${apiOrigin}${trimmed}` : trimmed;
   }
 
   return trimmed;

@@ -128,6 +128,17 @@ app.get('/api/health', (req, res) => {
   });
 });
 
+// Runtime configuration for backend-served frontend builds (single source of truth from backend NODE_ENV)
+app.get('/api/runtime-config.js', (req, res) => {
+  const config = {
+    nodeEnv: process.env.NODE_ENV === 'production' ? 'production' : 'development',
+    apiBaseUrl: '/api',
+  };
+  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(200).send(`window.__CULINARY_CONFIG__ = ${JSON.stringify(config)};`);
+});
+
 // API Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/recipes', recipeRoutes);

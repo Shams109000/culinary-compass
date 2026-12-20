@@ -3,7 +3,12 @@ const { connectDB } = require('../config/db');
 
 module.exports = async (req, res) => {
   try {
-    if (req.url && req.url.startsWith('/api/') && !req.url.startsWith('/api/health')) {
+    if (
+      req.url &&
+      req.url.startsWith('/api/') &&
+      !req.url.startsWith('/api/health') &&
+      !req.url.startsWith('/api/runtime-config.js')
+    ) {
       await connectDB();
     }
     return app(req, res);

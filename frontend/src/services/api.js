@@ -1,9 +1,44 @@
 import axios from 'axios';
 
-export const resolveApiBaseUrl = (rawUrl = import.meta.env.VITE_API_URL) => {
+const LOCAL_DEV_API_URL = 'http://localhost:5000/api';
+
+const normalizeApiBaseUrl = (rawUrl) => {
   const trimmed = String(rawUrl || '').trim().replace(/\/+$/, '');
   if (!trimmed) return '/api';
   return trimmed.endsWith('/api') ? trimmed : `${trimmed}/api`;
+};
+
+export const resolveApiBaseUrl = () => {
+  // Scenario A: Separate Vite dev server (local dev frontend -> http://localhost:5000/api)
+  if (import.meta.env.DEV) {
+    const devOverride = String(import.meta.env.VITE_API_URL || '').trim();
+    return devOverride ? normalizeApiBaseUrl(devOverride) : LOCAL_DEV_API_URL;
+  }
+
+  // Scenario B & C: Production build served by Express (runtime config from backend)
+  if (typeof window !== 'undefined' && window.__CULINARY_CONFIG__?.apiBaseUrl) {
+    return normalizeApiBaseUrl(window.__CULINARY_CONFIG__.apiBaseUrl);
+  }
+
+  // Optional override only if frontend is ever deployed separately from backend
+  const envUrl = String(import.meta.env.VITE_API_URL || '').trim();
+  if (envUrl) {
+    return normalizeApiBaseUrl(envUrl);
+  }
+
+  return '/api';
+};
+
+export const resolveApiOrigin = () => {
+  const apiBaseUrl = resolveApiBaseUrl();
+  if (/^https?:\/\//i.test(apiBaseUrl)) {
+    try {
+      return new URL(apiBaseUrl).origin;
+    } catch {
+      return '';
+    }
+  }
+  return '';
 };
 
 const api = axios.create({
