@@ -15,19 +15,28 @@ const app = express();
 app.set('trust proxy', 1);
 
 const DEV_ALLOWED_ORIGINS = [
-  'http://localhost:5173',
   'http://localhost:5000',
-  'http://localhost:3000',
-  'http://127.0.0.1:5173',
   'http://127.0.0.1:5000',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:3000',
   'http://127.0.0.1:3000',
 ];
+
+const isLocalDevOrigin = (origin) => {
+  try {
+    const { hostname } = new URL(origin);
+    return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
+  } catch {
+    return false;
+  }
+};
 
 const parseConfiguredOrigins = (value) =>
   String(value || '')
     .split(',')
     .map((origin) => origin.trim().replace(/\/+$/, ''))
-    .filter(Boolean);
+    .filter((origin) => Boolean(origin) && origin !== '*');
 
 const getVercelOrigins = () =>
   [
@@ -40,18 +49,21 @@ const getVercelOrigins = () =>
     .map((host) => `https://${host}`);
 
 const getAllowedOrigins = () => {
-  const configured = [
-    ...parseConfiguredOrigins(process.env.FRONTEND_URL),
-    ...parseConfiguredOrigins(process.env.CLIENT_URL),
-    ...getVercelOrigins(),
-  ];
-
   const isProduction = process.env.NODE_ENV === 'production';
+
   if (isProduction) {
-    return new Set(configured);
+    const prodOrigins = [
+      ...parseConfiguredOrigins(process.env.FRONTEND_URL),
+      ...getVercelOrigins(),
+    ].filter((origin) => !isLocalDevOrigin(origin));
+
+    return new Set(prodOrigins);
   }
 
-  return new Set([...DEV_ALLOWED_ORIGINS, ...configured]);
+  return new Set([
+    ...DEV_ALLOWED_ORIGINS,
+    ...parseConfiguredOrigins(process.env.CLIENT_URL),
+  ]);
 };
 
 const getSelfOrigin = (req) => {
@@ -63,8 +75,7 @@ const getSelfOrigin = (req) => {
   return `${proto}://${host}`;
 };
 
-// CORS configuration: allow same-origin requests, strict exact-origin allowlist in production, local dev ports in development
-app.use((req, res, next) => {
+const corsMiddleware = (req, res, next) => {
   const selfOrigin = getSelfOrigin(req);
   const allowedOrigins = getAllowedOrigins();
 
@@ -89,8 +100,15 @@ app.use((req, res, next) => {
       return callback(corsError);
     },
     credentials: true,
+    methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    optionsSuccessStatus: 204,
   })(req, res, next);
-});
+};
+
+// CORS configuration: strict separation between development and production origins
+app.use(corsMiddleware);
+app.options('*', corsMiddleware);
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
